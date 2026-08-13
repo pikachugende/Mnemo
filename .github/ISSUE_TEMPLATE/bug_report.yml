@@ -1,13 +1,13 @@
 name: Bug report
-description: Report a reproducible problem using synthetic or redacted data.
+description: Report a bug with redacted logs and clear reproduction steps.
 title: "[Bug]: "
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve Mnemo. Do not include recordings, transcripts, credentials,
-        private network details, or security vulnerabilities in a public issue.
+        Do not include recordings, transcripts, credentials, private network details, or security
+        vulnerabilities in a public issue.
   - type: dropdown
     id: component
     attributes:
@@ -35,9 +35,9 @@ body:
       label: Reproduction
       description: Minimal steps using synthetic or redacted data.
       placeholder: |
-        1. Configure …
-        2. Run …
-        3. Observe …
+        1. Configure ...
+        2. Run ...
+        3. Observe ...
     validations:
       required: true
   - type: textarea

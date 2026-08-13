@@ -26,8 +26,8 @@ coordinated remediation before public disclosure.
   encryption at rest remains a production requirement.
 - Backend deployments require TLS or a private VPN, scoped tokens, encrypted volumes/backups,
   restricted model endpoints, and rotated bootstrap credentials.
-- Model output and transcripts are untrusted. Citation checks reduce—not eliminate—prompt-injection
-  and hallucination risk.
+- Model output and transcripts are untrusted. Citation checks reduce prompt-injection and
+  hallucination risk, but do not eliminate it.
 - Deletion covers online derivatives, but already-created offline backups follow the operator's
   documented retention schedule.
 

@@ -1,6 +1,6 @@
 ## What changed
 
-<!-- Describe the problem and the focused solution. -->
+<!-- What problem does this solve, and how? -->
 
 ## Privacy and security
 
@@ -12,10 +12,10 @@
 
 ## Verification
 
-<!-- List exact commands and hardware checks. Mark target-only checks as pending. -->
+<!-- List exact commands and hardware checks. Mark checks you could not run as pending. -->
 
 - [ ] `make backend-lint` (if Python changed)
 - [ ] `make backend-test` (if backend or protocol behavior changed)
 - [ ] `make firmware-host-test` (if portable firmware/protocol code changed)
-- [ ] `cd android && ./gradlew testDebugUnitTest` (if Android changed)
+- [ ] `.\scripts\build-android.ps1` on Windows or `./scripts/build-android.sh` elsewhere (if Android changed)
 - [ ] Documentation reflects any remaining validation boundary.

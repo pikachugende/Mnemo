@@ -29,7 +29,7 @@ esac
 check_backend() {
     echo "Backend (Docker)"
     if ! command -v docker >/dev/null 2>&1; then
-        fail "Docker is missing. Install Docker Desktop, start it, then rerun this check."
+        fail "Docker is missing. Install Docker Engine with Compose v2, then rerun this check."
         return
     fi
     ok "Docker command found"
@@ -37,13 +37,13 @@ check_backend() {
     if docker compose version >/dev/null 2>&1; then
         ok "Docker Compose v2 found"
     else
-        fail "'docker compose' is unavailable. Update Docker Desktop/Engine with Compose v2."
+        fail "'docker compose' is unavailable. Install the Compose v2 plugin or update Docker Desktop."
     fi
 
     if docker info >/dev/null 2>&1; then
         ok "Docker engine is running"
     else
-        fail "Docker is installed but not running. Open Docker Desktop and wait for it to start."
+        fail "Docker is installed but not running. Start the Docker service or open Docker Desktop."
     fi
 
     if command -v curl >/dev/null 2>&1; then

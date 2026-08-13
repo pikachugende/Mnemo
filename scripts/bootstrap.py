@@ -79,7 +79,7 @@ def main() -> int:
         print(f"ERROR: cannot reach {BASE_URL}: {exc.reason}", file=sys.stderr)
         return 1
 
-    print("# Mnemo first-run credentials — KEEP PRIVATE; never commit this file.")
+    print("# Mnemo first-run credentials. KEEP PRIVATE; never commit this file.")
     emit("MNEMO_BROWSER_URL", "http://localhost:8080")
     emit("MNEMO_ADMIN_TOKEN", admin["token"])
 

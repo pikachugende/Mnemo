@@ -10,6 +10,12 @@ for script in "$ROOT_DIR"/scripts/*.sh "$ROOT_DIR"/scripts/lib/*.sh "$ROOT_DIR"/
     sh -n "$script"
 done
 
+em_dash=$(printf '\342\200\224')
+if git -C "$ROOT_DIR" grep -n -I "$em_dash" -- .; then
+    echo "ERROR: tracked text contains a Unicode em dash" >&2
+    exit 1
+fi
+
 generated="$TEMP_DIR/generated.env"
 TZ=America/New_York "$ROOT_DIR/scripts/setup-env.sh" --output "$generated" >/dev/null
 

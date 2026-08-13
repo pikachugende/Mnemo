@@ -2,7 +2,7 @@
 
 ## Audio and storage budget
 
-Raw 16 kHz, mono, 16-bit PCM is 32,000 bytes/s, about 2.76 GB/day. It is unsuitable for continuous BLE transfer and quickly fills storage. Opus at 16–24 kbit/s is about 173–259 MB/day before framing. A 32 GB card therefore has a theoretical multi-month buffer; filesystem overhead, reserve space, and wear policy reduce that.
+Raw 16 kHz, mono, 16-bit PCM is 32,000 bytes/s, about 2.76 GB/day. It is unsuitable for continuous BLE transfer and quickly fills storage. Opus at 16 to 24 kbit/s is about 173 to 259 MB/day before framing. A 32 GB card therefore has a theoretical multi-month buffer; filesystem overhead, reserve space, and wear policy reduce that.
 
 The reference firmware currently uses 20 kbit/s VBR Opus for ambient and push-to-talk audio. Speech recognition quality must be compared at 12, 16, 20, and 24 kbit/s with the selected microphone and German test material before tuning this default.
 
