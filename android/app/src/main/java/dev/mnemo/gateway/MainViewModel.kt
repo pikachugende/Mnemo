@@ -8,9 +8,11 @@ import androidx.lifecycle.viewModelScope
 import dev.mnemo.gateway.ble.BleConnectionService
 import dev.mnemo.gateway.ble.ConnectionStatusStore
 import dev.mnemo.gateway.data.BackendMemoryClient
+import dev.mnemo.gateway.data.BackendConnectionVerifier
+import dev.mnemo.gateway.data.BackendVerificationResult
 import dev.mnemo.gateway.data.GatewayConfig
 import dev.mnemo.gateway.data.DurableFrameStore
-import dev.mnemo.gateway.data.MemoryAnswer
+import dev.mnemo.gateway.data.AudioSource
 import dev.mnemo.gateway.data.RemoteEvent
 import dev.mnemo.gateway.data.RemoteSummary
 import dev.mnemo.gateway.data.RemoteTask
@@ -23,11 +25,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import dev.mnemo.gateway.ui.chat.ChatUiState
+import dev.mnemo.gateway.ui.setup.BackendVerificationState
+import dev.mnemo.gateway.ui.setup.SetupDraft
+import dev.mnemo.gateway.ui.setup.SetupGate
+import dev.mnemo.gateway.ui.setup.SetupUiState
+import dev.mnemo.gateway.ui.setup.validateSetupStep
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as MnemoApplication
     private val memory = BackendMemoryClient(app.preferences, app.secrets)
     private val durableStore = DurableFrameStore(app, app.database)
+    private val backendVerifier = BackendConnectionVerifier()
 
     val config = app.preferences.config.stateIn(
         viewModelScope,
@@ -42,16 +51,160 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope, SharingStarted.WhileSubscribed(5_000), 0,
     )
 
+    private val _setupGate = MutableStateFlow(SetupGate.LOADING)
+    val setupGate: StateFlow<SetupGate> = _setupGate.asStateFlow()
+    private val _setupUiState = MutableStateFlow(SetupUiState())
+    val setupUiState: StateFlow<SetupUiState> = _setupUiState.asStateFlow()
+
     private val _events = MutableStateFlow<List<RemoteEvent>>(emptyList())
     val events: StateFlow<List<RemoteEvent>> = _events.asStateFlow()
-    private val _answer = MutableStateFlow<MemoryAnswer?>(null)
-    val answer: StateFlow<MemoryAnswer?> = _answer.asStateFlow()
+    private val _chat = MutableStateFlow(ChatUiState())
+    val chat: StateFlow<ChatUiState> = _chat.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
     private val _tasks = MutableStateFlow<List<RemoteTask>>(emptyList())
     val tasks: StateFlow<List<RemoteTask>> = _tasks.asStateFlow()
     private val _summary = MutableStateFlow<RemoteSummary?>(null)
     val summary: StateFlow<RemoteSummary?> = _summary.asStateFlow()
+
+    init {
+        loadSetupGate()
+    }
+
+    private fun loadSetupGate(forceSetup: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val config = app.preferences.current()
+            val setup = app.preferences.currentSetup()
+            _setupUiState.value = SetupUiState(
+                draft = SetupDraft(
+                    backendUrl = config.backendUrl,
+                    deviceId = config.deviceId,
+                    wearableAddress = config.wearableAddress,
+                    audioSource = setup.audioSource,
+                    syncMode = config.syncMode,
+                ),
+                hasStoredDeviceToken = !app.secrets.deviceToken().isNullOrBlank(),
+                hasStoredMemoryToken = !app.secrets.memoryToken().isNullOrBlank(),
+            )
+            _setupGate.value = if (!forceSetup && setup.isComplete) {
+                SetupGate.COMPLETE
+            } else {
+                SetupGate.REQUIRED
+            }
+        }
+    }
+
+    fun restartSetup() {
+        _setupGate.value = SetupGate.LOADING
+        loadSetupGate(forceSetup = true)
+    }
+
+    fun updateSetupDraft(value: SetupDraft) {
+        val current = _setupUiState.value
+        val backendChanged = value.backendFingerprint() != current.draft.backendFingerprint()
+        _setupUiState.value = current.copy(
+            draft = value,
+            backendVerification = if (backendChanged) {
+                BackendVerificationState.Idle
+            } else {
+                current.backendVerification
+            },
+            verifiedFingerprint = if (backendChanged) null else current.verifiedFingerprint,
+            validationMessage = null,
+        )
+    }
+
+    fun setupBack() {
+        val current = _setupUiState.value
+        if (current.isSaving) return
+        _setupUiState.value = current.copy(
+            step = current.step.previous(),
+            validationMessage = null,
+        )
+    }
+
+    fun setupNext() {
+        val current = _setupUiState.value
+        val error = validateSetupStep(current)
+        _setupUiState.value = if (error == null) {
+            current.copy(step = current.step.next(), validationMessage = null)
+        } else {
+            current.copy(validationMessage = error)
+        }
+    }
+
+    fun verifyBackend() {
+        val current = _setupUiState.value
+        if (current.backendVerification is BackendVerificationState.Checking) return
+        val fingerprint = current.draft.backendFingerprint()
+        _setupUiState.value = current.copy(
+            backendVerification = BackendVerificationState.Checking,
+            validationMessage = null,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            val deviceToken = current.draft.deviceToken.trim()
+                .ifBlank { app.secrets.deviceToken().orEmpty() }
+            val memoryToken = current.draft.memoryToken.trim()
+                .ifBlank { app.secrets.memoryToken().orEmpty() }
+            val result = backendVerifier.verify(
+                current.draft.gatewayConfig(),
+                deviceToken,
+                memoryToken,
+            )
+            val latest = _setupUiState.value
+            if (latest.draft.backendFingerprint() != fingerprint) return@launch
+            _setupUiState.value = when (result) {
+                BackendVerificationResult.Success -> latest.copy(
+                    backendVerification = BackendVerificationState.Success,
+                    verifiedFingerprint = fingerprint,
+                )
+                is BackendVerificationResult.Failure -> latest.copy(
+                    backendVerification = BackendVerificationState.Error(result.message),
+                    verifiedFingerprint = null,
+                )
+            }
+        }
+    }
+
+    fun finishSetup() {
+        val current = _setupUiState.value
+        if (current.isSaving) return
+        val source = current.draft.audioSource
+        val error = when {
+            current.backendVerification !is BackendVerificationState.Success ->
+                "Prüfe die Backend-Verbindung erneut."
+            current.verifiedFingerprint != current.draft.backendFingerprint() ->
+                "Die Zugangsdaten wurden geändert. Prüfe sie erneut."
+            source == null -> "Wähle eine Audioquelle."
+            else -> null
+        }
+        if (error != null) {
+            _setupUiState.value = current.copy(validationMessage = error)
+            return
+        }
+        _setupUiState.value = current.copy(isSaving = true, validationMessage = null)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val deviceToken = current.draft.deviceToken.trim()
+                val memoryToken = current.draft.memoryToken.trim()
+                if (deviceToken.isNotBlank()) app.secrets.setDeviceToken(deviceToken)
+                if (memoryToken.isNotBlank()) app.secrets.setMemoryToken(memoryToken)
+                check(!app.secrets.deviceToken().isNullOrBlank()) { "Der Upload-Token fehlt." }
+                check(!app.secrets.memoryToken().isNullOrBlank()) { "Der Memory-Token fehlt." }
+                app.preferences.completeSetup(current.draft.gatewayConfig(), source!!)
+            }.onSuccess {
+                ReminderScheduler.schedule(app)
+                _setupGate.value = SetupGate.COMPLETE
+                _setupUiState.value = _setupUiState.value.copy(isSaving = false)
+                _message.value = "Einrichtung abgeschlossen"
+            }.onFailure { failure ->
+                _setupUiState.value = _setupUiState.value.copy(
+                    isSaving = false,
+                    validationMessage = failure.message ?: "Die Einrichtung konnte nicht gespeichert werden.",
+                )
+            }
+        }
+    }
 
     fun saveConfig(value: GatewayConfig, deviceToken: String, memoryToken: String) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -68,11 +221,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWearableAddress(address: String) {
+        if (_setupGate.value == SetupGate.REQUIRED) {
+            val current = _setupUiState.value
+            updateSetupDraft(current.draft.copy(wearableAddress = address.uppercase()))
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 app.preferences.save(app.preferences.current().copy(wearableAddress = address))
             }.onSuccess { _message.value = "Wearable zugeordnet: $address" }
                 .onFailure { _message.value = it.message }
+        }
+    }
+
+    fun wearablePermissionDenied() {
+        val current = _setupUiState.value
+        if (_setupGate.value == SetupGate.REQUIRED) {
+            _setupUiState.value = current.copy(
+                validationMessage = "Bluetooth-Berechtigung fehlt. Du kannst sie erneut anfragen oder das Telefon wählen.",
+            )
+        } else {
+            _message.value = "Bluetooth-Berechtigung fehlt"
         }
     }
 
@@ -111,12 +280,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun ask(question: String) {
-        if (question.isBlank()) return
+    fun updateQuestion(question: String) {
+        _chat.value = _chat.value.copy(question = question, errorMessage = null)
+    }
+
+    fun submitQuestion() {
+        askQuestion(_chat.value.question)
+    }
+
+    fun retryQuestion() {
+        askQuestion(_chat.value.failedQuestion ?: _chat.value.question)
+    }
+
+    private fun askQuestion(question: String) {
+        val trimmed = question.trim()
+        if (trimmed.isBlank() || _chat.value.isLoading) return
+        _chat.value = _chat.value.copy(
+            isLoading = true,
+            errorMessage = null,
+            failedQuestion = null,
+        )
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { memory.ask(question) }
-                .onSuccess { _answer.value = it }
-                .onFailure { _message.value = it.message }
+            runCatching { memory.ask(trimmed) }
+                .onSuccess { answer ->
+                    _chat.value = _chat.value.copy(
+                        question = "",
+                        answer = answer,
+                        isLoading = false,
+                        errorMessage = null,
+                        failedQuestion = null,
+                    )
+                }
+                .onFailure { failure ->
+                    _chat.value = _chat.value.copy(
+                        question = question,
+                        isLoading = false,
+                        errorMessage = failure.message ?: "Die Frage konnte nicht gesendet werden.",
+                        failedQuestion = trimmed,
+                    )
+                }
         }
     }
 
