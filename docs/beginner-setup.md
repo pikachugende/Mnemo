@@ -1,92 +1,92 @@
-# Beginner setup: from zero to a running backend and Android APK
+# Setup guide
 
-This guide assumes you have never built an Android app or run Docker. Follow the sections in order.
-You can stop after **Part A** if you only want an APK—the backend and wearable are not needed to
-compile it.
+The normal split is a Windows PC for building the Android app and a Linux server or NAS for the
+backend. Each part is independent. You can build the APK without a server or wearable, and you can
+run the backend before assembling the wearable.
 
 > [!CAUTION]
-> Mnemo can hold exceptionally sensitive audio and transcripts. The debug APK is for development,
-> not an app-store release. Never commit `.env`, `.mnemo/`, tokens, recordings, or a built APK.
-> Do not expose port 8080 to the internet. Recording other people may require notice or consent.
+> Mnemo can hold sensitive audio and transcripts. The debug APK is for development, not an app
+> store release. Never commit `.env`, `.mnemo/`, tokens, recordings, or built APK files. Do not
+> expose port 8080 directly to the internet. Recording other people may require notice or consent.
 
-## Part A — build the Android APK on macOS
+## 1. Build the Android APK on Windows
 
-### 1. Install Android Studio
+### Install the tools
 
-1. Download [Android Studio](https://developer.android.com/studio) from Google.
-2. Drag it into **Applications**, open it, and complete the standard setup wizard.
-3. On Android Studio's welcome screen, choose **More Actions → SDK Manager**.
-4. Under **SDK Platforms**, install **Android SDK Platform 37.0**. (Some older SDK tools may label
-   the same API level simply **37**; the helper accepts both directory layouts.)
-5. Under **SDK Tools**, install **Android SDK Platform-Tools** and the current SDK Build-Tools.
+1. Install [Git for Windows](https://git-scm.com/download/win).
+2. Install [Android Studio](https://developer.android.com/studio) and complete its setup wizard.
+3. On the Android Studio welcome screen, open **More Actions > SDK Manager**.
+4. Under **SDK Platforms**, install **Android SDK Platform 37.0**. Older SDK tools may display the
+   same API level as **37**.
+5. Under **SDK Tools**, install **Android SDK Platform-Tools** and the current Android SDK
+   Build-Tools.
 
-Android Studio includes a suitable Java runtime. You do not need to install a separate JDK with
-Homebrew; the helper finds the bundled runtime automatically.
+Android Studio includes Java, so a separate JDK is normally unnecessary.
 
-### 2. Clone and enter the repository
+### Clone and check the repository
 
-Open **Terminal** and run:
+Open PowerShell and run:
+
+```powershell
+git clone https://github.com/pikachugende/Mnemo.git
+Set-Location Mnemo
+.\scripts\preflight.ps1 android
+```
+
+Every required line should say `[OK]`. Fix any `[X]` line and run the check again. If PowerShell
+blocks local scripts, allow them only for the current window and retry:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
+
+### Build and install
+
+```powershell
+.\scripts\build-android.ps1
+```
+
+The first build downloads Gradle and Android dependencies. The APK is written to:
+
+```text
+android\app\build\outputs\apk\debug\app-debug.apk
+```
+
+This is a development-signed debug APK. It is suitable for a test phone, but not for the Play
+Store.
+
+To install it on a physical phone:
+
+1. Open **Settings > About phone** and tap **Build number** seven times.
+2. Open **Developer options** and enable **USB debugging**.
+3. Connect the unlocked phone by USB and accept the RSA authorization prompt.
+4. Run `.\scripts\build-android.ps1 -Install`.
+
+The same command works with one running Android emulator. If more than one device is connected,
+use `.\scripts\build-android.ps1 -Install -Device SERIAL`. Use `-SkipTests` only when you
+deliberately want a faster build without unit tests.
+
+## 2. Run the backend on a Linux server
+
+Use a Linux host, VM, or supported NAS that has:
+
+- Docker Engine with the Compose v2 plugin;
+- Git and curl;
+- at least 12 GiB of free disk space, with more space for model weights and recordings.
+
+Follow Docker's [official Engine installation guide](https://docs.docker.com/engine/install/) for
+your distribution. NAS package names and permission models vary, so use the vendor's Docker or
+container documentation where needed.
+
+Clone Mnemo on the server and run the checks:
 
 ```bash
 git clone https://github.com/pikachugende/Mnemo.git
 cd Mnemo
+./scripts/preflight.sh backend
 ```
 
-If you already cloned it, enter that folder and run `git pull --ff-only` instead.
-
-### 3. Check the setup
-
-```bash
-./scripts/preflight.sh android
-```
-
-Every required line should say `[OK]`. A `[X]` line tells you exactly what to install. After making
-the change, rerun the same command—there is no harm in running it repeatedly.
-
-### 4. Build and test
-
-```bash
-./scripts/build-android.sh
-```
-
-The first build downloads Gradle and Android dependencies, so it can take several minutes. Success
-ends with an exact path. From the repository root it is always:
-
-```text
-android/app/build/outputs/apk/debug/app-debug.apk
-```
-
-This is a development-signed **debug APK**. It is fine for your own test phone, but it is not a
-Play Store release and should not be committed to Git.
-
-### 5. Install on a phone or emulator
-
-For a physical Android phone:
-
-1. Open **Settings → About phone** and tap **Build number** seven times.
-2. Open the newly visible **Developer options** and enable **USB debugging**.
-3. Connect the unlocked phone by USB and accept its RSA authorization dialog.
-4. Run:
-
-```bash
-./scripts/build-android.sh --install
-```
-
-The same command works with one running Android Studio emulator. If multiple devices are connected,
-the helper prints their serials; choose one with `--device SERIAL`. You can also drag the APK onto a
-running emulator window.
-
-## Part B — start the self-hosted backend on macOS
-
-### 1. Install and start Docker Desktop
-
-Download [Docker Desktop](https://www.docker.com/products/docker-desktop/), install it, and **open
-the application**. Wait until it reports that the Docker engine is running. Allocate at least 12 GB
-of free disk space; local model images and caches are large.
-
-### 2. Run the safe one-command setup
-
-From the Mnemo repository root:
+When all required checks pass, start the backend:
 
 ```bash
 ./scripts/setup-backend.sh
@@ -94,118 +94,97 @@ From the Mnemo repository root:
 
 The script:
 
-1. checks Docker, Compose, the Docker engine, curl, and disk space;
-2. creates `.env` with fresh 64-hex-character database and bootstrap secrets;
-3. refuses to change an existing `.env`;
-4. builds and starts PostgreSQL, the API, and the worker;
-5. waits for the API health check;
-6. performs the one-time admin bootstrap and creates separate Android memory/device credentials;
-7. saves credentials to ignored `.mnemo/credentials.env` with owner-only permissions.
+1. creates `.env` with random database and bootstrap secrets;
+2. leaves an existing `.env` unchanged;
+3. builds and starts PostgreSQL, the API, and the worker;
+4. waits for the API health check;
+5. creates separate administrator, Android memory, and Android device credentials;
+6. stores those credentials in ignored `.mnemo/credentials.env` with owner-only permissions.
 
-The default `.env` binds the API only to this computer (`127.0.0.1`). The first Docker build may
-take a while. Do not close Terminal while it is running. When it says
-`DONE`, open [http://localhost:8080/docs](http://localhost:8080/docs) and
-[http://localhost:8080/health](http://localhost:8080/health).
-
-Useful commands:
+The first image build can take several minutes. When it finishes, these commands are useful:
 
 ```bash
-docker compose ps                 # show running services
-docker compose logs -f api worker # follow logs; press Control-C to stop following
-docker compose down               # stop services without deleting memories
-docker compose up -d              # start them again
+docker compose ps
+docker compose logs -f api worker
+docker compose down
+docker compose up -d
 ```
 
-Do **not** run `docker compose down --volumes` unless you deliberately want to delete the database,
-stored audio, and model caches.
+`docker compose down` keeps the database and recordings. Do not add `--volumes` unless you intend
+to delete all stored data and model caches.
 
-### 3. Understand the credential file
-
-To view it locally:
+View the one-time credentials on the server with:
 
 ```bash
 cat .mnemo/credentials.env
 ```
 
-- `MNEMO_ADMIN_TOKEN`: full administration. Put it in a password manager.
-- `MNEMO_MEMORY_TOKEN`: paste into the Android app's memory-token field.
-- `MNEMO_DEVICE_ID`: paste into the Android app's device-ID field.
-- `MNEMO_DEVICE_TOKEN`: paste into the Android app's device-token field.
+- `MNEMO_ADMIN_TOKEN` has full administration access and belongs in a password manager.
+- `MNEMO_MEMORY_TOKEN` goes in the Android memory-token field.
+- `MNEMO_DEVICE_ID` goes in the Android device-ID field.
+- `MNEMO_DEVICE_TOKEN` goes in the Android device-token field.
 
-Raw tokens are returned only once and cannot be recovered from the database. The setup helper never
-overwrites the credential file. If setup is interrupted after administrator creation, preserve any
-`.mnemo/credentials.partial.*` file: it may contain the administrator token needed for recovery.
+The setup script does not overwrite this file. If it stops during credential creation, preserve
+any `.mnemo/credentials.partial.*` file because it may contain the only copy of a token.
 
-### 4. Connect Android safely
+### Connect the phone safely
 
-`http://localhost:8080` is reachable only from the computer. On a phone, `localhost` means the
-phone itself. Mnemo intentionally requires an `https://` backend URL in the Android app.
+The default API address, `http://127.0.0.1:8080`, is reachable only on the server itself. On a
+phone, `localhost` refers to the phone, not the server. Mnemo requires an `https://` backend URL in
+the Android app.
 
-For real phone use, put the API behind TLS on a private LAN/VPN as described in
-[deployment.md](deployment.md). Do not weaken the app to accept clear-text private audio and do not
-forward port 8080 directly from the router. After you have an HTTPS URL, enter it with the device ID,
-device token, and memory token from the credential file on the app's **Device** screen.
+Use a TLS reverse proxy or a private VPN such as WireGuard or Tailscale. Do not forward port 8080
+from a router. See [deployment.md](deployment.md) for network, model, backup, and update details.
 
-## Part C — GitHub builds an APK too
+## 3. Run a local backend on Windows with WSL 2
 
-Every push and pull request runs backend, firmware-host, deployment, onboarding-helper, and Android
-checks. The Android job builds the same debug APK and uploads it for 14 days:
+For local evaluation on a Windows PC:
 
-1. Open the repository's **Actions** tab.
-2. Open the newest green **CI** run.
-3. Scroll to **Artifacts** and download `mnemo-debug-apk`.
+1. Install Docker Desktop with its WSL 2 backend.
+2. Enable Docker Desktop integration for your Linux distribution.
+3. Open that distribution and clone Mnemo inside its Linux home directory.
+4. Follow the Linux commands in section 2.
 
-Do not add `app-debug.apk` to the Git repository. GitHub's artifact is a temporary development build,
-not a signed production release.
+The repository does not provide native PowerShell backend provisioning. Docker Desktop and WSL
+settings differ between machines, so run `./scripts/preflight.sh backend` inside WSL before setup.
+The API still binds to loopback by default and still needs HTTPS or a private VPN for phone access.
 
-## Part D — push your source changes to GitHub
+## 4. Build on Linux or macOS
 
-Git stores source code and documentation; generated APKs, secrets, and recordings stay local. Before
-every push, inspect what will be published:
-
-```bash
-git status --short
-git diff
-```
-
-Stage only the files you intentionally edited, then commit and push. For example:
+Install Android Studio, SDK Platform 37.0, Platform-Tools, and Git. Linux also needs JDK 17 or
+newer on `PATH` or in `JAVA_HOME`. Then use the POSIX helpers:
 
 ```bash
-git add README.md docs/beginner-setup.md
-git diff --cached
-git commit -m "Improve setup guide"
-git pull --rebase
-git push origin main
+git clone https://github.com/pikachugende/Mnemo.git
+cd Mnemo
+./scripts/preflight.sh android
+./scripts/build-android.sh
 ```
 
-Replace the paths and commit message with your actual change. If `git pull --rebase` reports a
-conflict, stop and resolve it or ask for help—do not use `git push --force` on `main`. GitHub starts
-CI automatically after the push. A red run means the source is on GitHub but a check failed; open
-the failed job and read its first real error rather than uploading a locally built APK as a fix.
+Install on one authorized phone or emulator with `./scripts/build-android.sh --install`. On macOS,
+the helper can use Android Studio's bundled Java runtime. For a local macOS backend, install and
+start Docker Desktop, then run the same backend helper used on Linux.
 
-## Linux and Windows
+## 5. Download a CI-built APK
 
-On Linux, install Docker Engine with Compose v2, JDK 17+, Android Studio/SDK Platform 37.0, and `curl`.
-The same `./scripts/*.sh` commands work in a POSIX shell. Distribution package names differ, so the
-helper diagnoses prerequisites but does not change system packages.
+Every push and pull request runs backend, firmware-host, deployment, setup-helper, and Android
+checks. The Android job uploads a debug APK for 14 days:
 
-On Windows, use Docker Desktop and Android Studio. The shell helpers are supported through WSL or
-Git Bash; from regular PowerShell, follow [deployment.md](deployment.md) for the backend. For Android,
-open the `android` folder in Android Studio or run this after the SDK and Java are configured:
+1. Open the repository's [Actions page](https://github.com/pikachugende/Mnemo/actions).
+2. Open the newest successful **CI** run.
+3. Under **Artifacts**, download `mnemo-debug-apk`.
 
-```powershell
-cd android
-.\gradlew.bat testDebugUnitTest assembleDebug
-```
+The artifact is a temporary debug build, not a signed production release. Do not commit it to Git.
 
-The APK is at `android\app\build\outputs\apk\debug\app-debug.apk`. The repository does not claim a
-one-command native Windows backend setup because silently installing or reconfiguring Docker/WSL is
-not safe or dependable.
+## 6. Work with the source
 
-## Wearable: deliberately separate
+Before publishing a change, inspect it with `git status --short` and `git diff`. Stage only files
+you meant to edit. Use a branch and pull request instead of force-pushing `main`. See
+[CONTRIBUTING.md](../CONTRIBUTING.md) for checks and privacy rules.
 
-The beginner helpers do not guess serial ports, wire hardware, flash the ESP32-S3, format an SD card,
-or claim that privacy hardware exists. Those steps can damage hardware or create a covert recorder
-when performed incorrectly. Build the phone/backend first, then follow [firmware/README.md](../firmware/README.md)
-with ESP-IDF 5.4–6.0 and the documented physical cutoff/indicator. Hardware validation remains
-required before daily use.
+## Wearable setup is separate
+
+The setup helpers do not guess serial ports, wire hardware, flash the ESP32-S3, format an SD card,
+or claim that privacy hardware exists. Build the app and backend first, then follow
+[firmware/README.md](../firmware/README.md) with ESP-IDF 5.4 to 6.0. The physical cutoff,
+recording indicator, and hardware validation are required before daily use.

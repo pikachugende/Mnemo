@@ -27,7 +27,7 @@ offset size field
 
 The envelope is 28 bytes. Protocol v1 uses a fixed 176-byte maximum Ogg slice, producing a
 244-byte maximum notification value, and the sender waits for an ATT MTU of at least 247. The Ogg
-chunk—not the protocol packet—is fragmented. Fragment metadata is carried in the type header and
+chunk, not the protocol packet, is fragmented. Fragment metadata is carried in the type header and
 every packet payload is CRC-checked before that packet is persisted.
 
 ## Audio packet type `0x01`

@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   onboarding:
-    name: Setup helpers · safe and portable
+    name: Setup helpers
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -24,7 +24,7 @@ jobs:
         run: make helper-test
 
   backend:
-    name: Backend · Python 3.11
+    name: Backend (Python 3.11)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -46,7 +46,7 @@ jobs:
           python -c 'from app.main import app; assert len(app.openapi()["paths"]) == 18'
 
   firmware-host:
-    name: Firmware · portable host tests
+    name: Firmware host tests
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -55,7 +55,7 @@ jobs:
         run: make firmware-host-test
 
   compose:
-    name: Deployment · Compose validation
+    name: Docker Compose validation
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -71,8 +71,8 @@ jobs:
           config --no-env-resolution --quiet
 
   android:
-    name: Android · unit tests
-    runs-on: ubuntu-latest
+    name: Android on Windows
+    runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,9 +81,9 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
-      - name: Verify Gradle wrapper, test, and build debug APK
-        working-directory: android
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug
+      - name: Check setup, test, and build debug APK
+        shell: pwsh
+        run: .\scripts\build-android.ps1
       - name: Upload debug APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

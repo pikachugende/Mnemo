@@ -3,6 +3,6 @@
     <string name="ble_channel_name">Wearable-Verbindung</string>
     <string name="ble_notification_title">Mnemo ist verbunden</string>
     <string name="ble_notification_text">Audio wird dauerhaft auf diesem Gerät gepuffert.</string>
-    <string name="ble_notification_storage_pressure">Wearable-Speicher fast voll – Verbindung prüfen.</string>
-    <string name="ble_notification_error">Audio konnte nicht sicher gespeichert werden – App und freien Speicher prüfen.</string>
+    <string name="ble_notification_storage_pressure">Wearable-Speicher fast voll. Verbindung prüfen.</string>
+    <string name="ble_notification_error">Audio konnte nicht sicher gespeichert werden. App und freien Speicher prüfen.</string>
 </resources>

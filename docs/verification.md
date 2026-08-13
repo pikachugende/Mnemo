@@ -12,7 +12,8 @@ Verified in the delivery workspace:
 | Docker Compose static validation | pass for default, `speech`, `llm`, and combined profiles |
 | Android app compilation/unit tests | pass in GitHub Actions with JDK 17 and Android SDK 37.0 |
 | Beginner setup helpers | pass; POSIX syntax, random-secret substitution, invalid-input rejection, and no-overwrite behavior |
-| macOS Android helper | pass with Android Studio JBR, SDK Platform 37.0, unit tests, and debug APK assembly |
+| macOS Android shell helper | pass with Android Studio JBR, SDK Platform 37.0, unit tests, and debug APK assembly |
+| Windows Android PowerShell helper | pass in GitHub Actions on `windows-latest`; preflight, unit tests, and debug APK assembly |
 | Gradle wrapper JAR | official SHA-256 `497c8c2a…194a9c7`; pass |
 | Gradle 9.5.0 distribution pin | published SHA-256 `553c78f5…d6b746`; configured |
 | Hallmark UI audit log | valid JSON; pre-emit scores P5/H4/E4/S5/R5/V5 |

@@ -1,8 +1,7 @@
 # Contributing to Mnemo
 
-Thanks for helping make personal memory technology more reliable, private, and understandable.
-Mnemo spans embedded C, Android/Kotlin, Python, storage, and human-facing privacy controls;
-small, well-explained changes are easier to review than broad rewrites.
+Mnemo spans embedded C, Android/Kotlin, Python, storage, and physical privacy controls. Focused
+changes with clear tests are easier to review than broad rewrites.
 
 ## Before opening an issue
 
@@ -14,10 +13,11 @@ small, well-explained changes are easier to review than broad rewrites.
 
 ## Development setup
 
-New contributors can run `./scripts/preflight.sh all` for actionable prerequisite checks. The
-complete first-time walkthrough is [docs/beginner-setup.md](docs/beginner-setup.md).
+The [setup guide](docs/beginner-setup.md) starts with Windows for Android development and Linux for
+the backend. Windows users can check the Android toolchain with
+`.\scripts\preflight.ps1 android`. Linux and macOS users can run `./scripts/preflight.sh all`.
 
-Backend checks require Python 3.11–3.14:
+Backend checks require Python 3.11 to 3.14:
 
 ```bash
 python -m venv .venv
@@ -33,7 +33,14 @@ Portable firmware checks require a C11 compiler:
 make firmware-host-test
 ```
 
-The Android application uses JDK 17+, Android SDK Platform 37.0, and the checked-in Gradle wrapper:
+The Android application uses JDK 17+, Android SDK Platform 37.0, and the checked-in Gradle wrapper.
+On Windows PowerShell:
+
+```powershell
+.\scripts\build-android.ps1
+```
+
+On Linux or macOS:
 
 ```bash
 cd android
@@ -56,9 +63,9 @@ Building and flashing the wearable additionally requires ESP-IDF. Follow
 
 ## Pull requests
 
-Explain the problem, the chosen trade-offs, privacy/security impact, and checks run. Keep generated
-files and unrelated formatting out of the change. A pull request is ready when applicable CI passes
-and any hardware-only verification is clearly marked as pending—not silently treated as passed.
+Explain the problem, trade-offs, privacy or security impact, and checks run. Keep generated files
+and unrelated formatting out of the change. A pull request is ready when applicable CI passes and
+hardware-only checks are clearly marked as pending instead of being treated as passed.
 
 By contributing, you confirm that you have the right to submit the work. No project-wide license
 has been selected; maintainers may ask for explicit licensing terms before accepting substantial

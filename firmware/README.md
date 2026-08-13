@@ -4,7 +4,7 @@
 
 - Seeed Studio XIAO ESP32-S3 Sense (8 MB PSRAM/8 MB flash, PDM microphone, microSD)
 - FAT32 microSD, up to the 32 GB size documented by Seeed
-- MAX98357A-compatible I2S class-D amplifier and 8-ohm, 0.5–1 W speaker
+- MAX98357A-compatible I2S class-D amplifier and 8-ohm, 0.5 to 1 W speaker
 - normally-open momentary push button
 - latching slide switch rated for the battery current
 - external indicator LED plus 1 kΩ resistor
@@ -41,7 +41,7 @@ Do not label a software-only input as a hardware privacy switch.
 
 ## Build and flash
 
-Install ESP-IDF 5.4–6.0 and then run:
+Install ESP-IDF 5.4 to 6.0 and then run:
 
 ```bash
 idf.py set-target esp32s3

@@ -2,16 +2,16 @@
 
 ## First start
 
-For a first local macOS/Linux installation, the safe guided path is:
+For a first Linux server installation, run:
 
 ```bash
 ./scripts/setup-backend.sh
 ```
 
-It performs the steps below, generates independent secrets without replacing existing files,
-waits for health, and stores the one-time credentials in ignored `.mnemo/credentials.env`. See the
-[beginner setup guide](beginner-setup.md) for exact prerequisites and recovery behavior. The manual
-procedure remains documented here for operators who need full control.
+It checks prerequisites, generates independent secrets without replacing existing files, waits for
+health, and stores one-time credentials in ignored `.mnemo/credentials.env`. See the
+[setup guide](beginner-setup.md) for Windows, WSL 2, Linux, and macOS prerequisites. Operators who
+need full control can follow the manual procedure below.
 
 1. Install Docker Engine/Compose on the NAS or Linux host.
 2. Copy `.env.example` to `.env`.

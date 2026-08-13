@@ -45,7 +45,7 @@ if ! grep -Eq '^POSTGRES_PASSWORD=.{32,}$' "$ENV_FILE" \
 fi
 
 echo
-echo "Starting the private local backend. The first image build can take quite a while."
+echo "Starting the self-hosted backend. The first image build can take a while."
 docker compose --env-file "$ENV_FILE" up --build -d
 
 echo "Waiting for http://localhost:8080/health ..."
