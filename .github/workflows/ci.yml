@@ -52,10 +52,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate default stack
-        run: docker compose --env-file .env.example config --no-env-resolution --quiet
+        run: >-
+          MNEMO_ENV_FILE=.env.example docker compose --env-file .env.example
+          config --no-env-resolution --quiet
       - name: Validate optional model profiles
         run: >-
-          docker compose --env-file .env.example --profile speech --profile llm
+          MNEMO_ENV_FILE=.env.example docker compose --env-file .env.example
+          --profile speech --profile llm
           config --no-env-resolution --quiet
 
   android:

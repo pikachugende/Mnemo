@@ -21,8 +21,10 @@ Reproduce from the repository root:
 make backend-lint
 make backend-test
 make firmware-host-test
-docker compose --env-file .env.example config --no-env-resolution --quiet
-docker compose --env-file .env.example --profile speech --profile llm \
+MNEMO_ENV_FILE=.env.example docker compose --env-file .env.example \
+  config --no-env-resolution --quiet
+MNEMO_ENV_FILE=.env.example docker compose --env-file .env.example \
+  --profile speech --profile llm \
   config --no-env-resolution --quiet
 ```
 

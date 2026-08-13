@@ -121,7 +121,8 @@ python -m pip install -e './backend[dev]'
 make backend-lint
 make backend-test
 make firmware-host-test
-docker compose --env-file .env.example config --no-env-resolution --quiet
+MNEMO_ENV_FILE=.env.example docker compose --env-file .env.example \
+  config --no-env-resolution --quiet
 ```
 
 The checked-in verification record currently reports 14 passing backend tests, 18 generated

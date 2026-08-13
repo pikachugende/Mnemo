@@ -10,8 +10,8 @@ htmlcov/
 *.py[cod]
 *.db
 *.sqlite3
-data/
-models/
+/data/
+/models/
 backend/.venv/
 android/.gradle/
 android/local.properties

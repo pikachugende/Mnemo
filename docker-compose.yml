@@ -22,7 +22,7 @@ services:
     build:
       context: backend
     restart: unless-stopped
-    env_file: .env
+    env_file: ${MNEMO_ENV_FILE:-.env}
     environment:
       MNEMO_DATABASE_URL: postgresql+psycopg://mnemo:${POSTGRES_PASSWORD:-change-me-before-real-use}@postgres:5432/mnemo
       MNEMO_OBJECT_ROOT: /data/objects
@@ -47,7 +47,7 @@ services:
       context: backend
     restart: unless-stopped
     command: ["python", "-m", "app.worker"]
-    env_file: .env
+    env_file: ${MNEMO_ENV_FILE:-.env}
     environment:
       MNEMO_DATABASE_URL: postgresql+psycopg://mnemo:${POSTGRES_PASSWORD:-change-me-before-real-use}@postgres:5432/mnemo
       MNEMO_OBJECT_ROOT: /data/objects

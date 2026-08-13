@@ -19,8 +19,10 @@ firmware-host-test:
 	/tmp/mnemo-ogg-test
 
 compose-validate:
-	docker compose --env-file .env.example config --no-env-resolution --quiet
-	docker compose --env-file .env.example --profile speech --profile llm \
+	MNEMO_ENV_FILE=.env.example docker compose --env-file .env.example \
+		config --no-env-resolution --quiet
+	MNEMO_ENV_FILE=.env.example docker compose --env-file .env.example \
+		--profile speech --profile llm \
 		config --no-env-resolution --quiet
 
 verify: backend-lint backend-test firmware-host-test compose-validate
