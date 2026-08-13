@@ -74,7 +74,7 @@ and versioned [BLE](protocol/ble-v1.md) and [HTTP](protocol/http-v1.md) protocol
 | Component | What is included | Current validation |
 |---|---|---|
 | [`firmware/`](firmware/) | ESP-IDF capture, Opus, SD journal, secure BLE, button and speaker path | C protocol and crash-recovery host tests |
-| [`android/`](android/) | Native Kotlin/Compose gateway, Room queue, background BLE, sync and memory UI | Source and official Gradle wrapper included; device build still required |
+| [`android/`](android/) | Native Kotlin/Compose gateway, Room queue, background BLE, sync and memory UI | CI compiles the app and runs unit tests; device validation still required |
 | [`backend/`](backend/) | FastAPI, PostgreSQL/pgvector, object storage, worker and local-model adapters | Lint, unit/integration tests, OpenAPI generation |
 | [`protocol/`](protocol/) | Shared framing, control, acknowledgement and ingest contracts | Exercised by host/backend tests |
 
@@ -126,9 +126,9 @@ MNEMO_ENV_FILE=.env.example docker compose --env-file .env.example \
 ```
 
 The checked-in verification record currently reports 14 passing backend tests, 18 generated
-API paths, strict C11 host tests, Compose profile validation, and checksum verification for
-the Gradle wrapper. Hardware, Android toolchain, ESP-IDF link/flash, battery, RF, acoustics,
-and long-running phone behavior remain explicit validation gates. See
+API paths, strict C11 host tests, Compose profile validation, an Android CI build/unit-test pass,
+and checksum verification for the Gradle wrapper. Hardware, ESP-IDF link/flash, battery, RF,
+acoustics, and long-running phone behavior remain explicit validation gates. See
 [docs/verification.md](docs/verification.md) for the precise boundary.
 
 ## Documentation map

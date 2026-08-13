@@ -10,6 +10,7 @@ Verified in the delivery workspace:
 | C11 protocol encoder/CRC host test | pass with `-Wall -Wextra -Werror` |
 | Ogg writer and unclean-shutdown repair host test | pass with valid page CRC/EOS |
 | Docker Compose static validation | pass for default, `speech`, `llm`, and combined profiles |
+| Android app compilation/unit tests | pass in GitHub Actions with JDK 17 and Android SDK 37 |
 | Gradle wrapper JAR | official SHA-256 `497c8c2a…194a9c7`; pass |
 | Gradle 9.5.0 distribution pin | published SHA-256 `553c78f5…d6b746`; configured |
 | Hallmark UI audit log | valid JSON; pre-emit scores P5/H4/E4/S5/R5/V5 |
@@ -31,10 +32,9 @@ MNEMO_ENV_FILE=.env.example docker compose --env-file .env.example \
 Not verified in this workspace:
 
 - Android compilation/tests were not available in the original local delivery workspace because
-  JDK 17 and Android SDK were absent. The repository's GitHub Actions workflow now compiles the app
-  and runs `testDebugUnitTest`; check the current CI result before relying on a commit. The complete
-  official Gradle 9.5 wrapper is included and its JAR/distribution checksums were verified against
-  Gradle's published SHA-256 values.
+  JDK 17 and Android SDK were absent. The repository's GitHub Actions workflow has since compiled
+  the app and passed `testDebugUnitTest`. The complete official Gradle 9.5 wrapper is included and
+  its JAR/distribution checksums were verified against Gradle's published SHA-256 values.
 - Full ESP-IDF firmware link/flash: ESP-IDF is not installed here.
 - Container image build/start: the Docker CLI is present, but its daemon is not running.
 - BLE throughput, Android background survival, battery duration, RF, SD brownout, microphone WER,
