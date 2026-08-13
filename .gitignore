@@ -15,10 +15,12 @@ htmlcov/
 /models/
 backend/.venv/
 android/.gradle/
+android/.idea/
 android/.kotlin/
 android/local.properties
 android/**/build/
 android/app/schemas/
+android/gradle/gradle-daemon-jvm.properties
 firmware/build/
 firmware/sdkconfig
 firmware/sdkconfig.old
