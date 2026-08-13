@@ -1,0 +1,41 @@
+# Verification record
+
+Verified in the delivery workspace:
+
+| Check | Result |
+|---|---|
+| Python bytecode/OpenAPI generation | pass; 18 API paths generated |
+| Ruff (`E,F,I,UP,B,ASYNC`) | pass |
+| Backend tests | 14 passed |
+| C11 protocol encoder/CRC host test | pass with `-Wall -Wextra -Werror` |
+| Ogg writer and unclean-shutdown repair host test | pass with valid page CRC/EOS |
+| Docker Compose static validation | pass for default, `speech`, `llm`, and combined profiles |
+| Gradle wrapper JAR | official SHA-256 `497c8c2a…194a9c7`; pass |
+| Gradle 9.5.0 distribution pin | published SHA-256 `553c78f5…d6b746`; configured |
+| Hallmark UI audit log | valid JSON; pre-emit scores P5/H4/E4/S5/R5/V5 |
+| Key light-theme contrast pairs | all at least 5.35:1; normal-text AA pass |
+
+Reproduce from the repository root:
+
+```bash
+make backend-lint
+make backend-test
+make firmware-host-test
+docker compose --env-file .env.example config --no-env-resolution --quiet
+docker compose --env-file .env.example --profile speech --profile llm \
+  config --no-env-resolution --quiet
+```
+
+Not verified in this workspace:
+
+- Android compilation/tests: no JDK 17 or Android SDK is installed here. The complete official
+  Gradle 9.5 wrapper is included and its JAR/distribution checksums were verified against Gradle's
+  published SHA-256 values.
+- Full ESP-IDF firmware link/flash: ESP-IDF is not installed here.
+- Container image build/start: the Docker CLI is present, but its daemon is not running.
+- BLE throughput, Android background survival, battery duration, RF, SD brownout, microphone WER,
+  speaker acoustics, and the physical privacy cutoff: these require the target phone/server and
+  assembled wearable.
+
+These are validation boundaries, not hidden passes. Follow `docs/feasibility.md` before treating
+the wearable as daily-ready or the system as security-hardened.

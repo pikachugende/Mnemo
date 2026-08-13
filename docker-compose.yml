@@ -1,0 +1,90 @@
+name: mnemo
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mnemo
+      POSTGRES_USER: mnemo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-before-real-use}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mnemo -d mnemo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build:
+      context: backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MNEMO_DATABASE_URL: postgresql+psycopg://mnemo:${POSTGRES_PASSWORD:-change-me-before-real-use}@postgres:5432/mnemo
+      MNEMO_OBJECT_ROOT: /data/objects
+    volumes:
+      - object-data:/data/objects
+      - model-cache:/app/.cache
+    ports:
+      - "${MNEMO_API_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+
+  worker:
+    build:
+      context: backend
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    environment:
+      MNEMO_DATABASE_URL: postgresql+psycopg://mnemo:${POSTGRES_PASSWORD:-change-me-before-real-use}@postgres:5432/mnemo
+      MNEMO_OBJECT_ROOT: /data/objects
+    volumes:
+      - object-data:/data/objects
+      - model-cache:/app/.cache
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+  speech:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    profiles: ["speech"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - speech-models:/home/ubuntu/.cache/huggingface/hub
+    security_opt:
+      - no-new-privileges:true
+
+  ollama:
+    image: ollama/ollama
+    profiles: ["llm"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres-data:
+  object-data:
+  model-cache:
+  speech-models:
+  ollama-models:

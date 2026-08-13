@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend · Python 3.11
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install development dependencies
+        run: python -m pip install -e './backend[dev]'
+      - name: Lint
+        run: make backend-lint
+      - name: Test
+        run: make backend-test
+      - name: Compile and generate OpenAPI
+        run: |
+          python -m compileall -q backend/app
+          python -c 'from app.main import app; assert len(app.openapi()["paths"]) == 18'
+
+  firmware-host:
+    name: Firmware · portable host tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test protocol/recovery code
+        run: make firmware-host-test
+
+  compose:
+    name: Deployment · Compose validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate default stack
+        run: docker compose --env-file .env.example config --no-env-resolution --quiet
+      - name: Validate optional model profiles
+        run: >-
+          docker compose --env-file .env.example --profile speech --profile llm
+          config --no-env-resolution --quiet
+
+  android:
+    name: Android · unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Verify Gradle wrapper and run unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest

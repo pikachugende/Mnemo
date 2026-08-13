@@ -1,0 +1,40 @@
+name: Feature request
+description: Propose a focused improvement to Mnemo.
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user or engineering problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the smallest useful outcome rather than only an implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Privacy, security, and data-retention impact
+      description: Explain new data, permissions, network calls, model providers, or deletion behavior.
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Primary component
+      options:
+        - Backend
+        - Android gateway
+        - ESP32-S3 firmware
+        - BLE or HTTP protocol
+        - Deployment
+        - Documentation
+        - New source integration
+    validations:
+      required: true
