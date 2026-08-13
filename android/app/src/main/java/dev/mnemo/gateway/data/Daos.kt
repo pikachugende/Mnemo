@@ -63,8 +63,23 @@ interface ChunkDao {
     @Query("SELECT * FROM audio_chunks ORDER BY startedAtEpochMs DESC LIMIT :limit")
     fun observeRecent(limit: Int = 100): Flow<List<LocalAudioChunk>>
 
-    @Query("SELECT * FROM audio_chunks WHERE state IN ('READY', 'FAILED') ORDER BY startedAtEpochMs LIMIT :limit")
+    @Query(
+        "SELECT * FROM audio_chunks WHERE state IN ('READY', 'FAILED', 'UPLOADING') " +
+            "ORDER BY startedAtEpochMs LIMIT :limit",
+    )
     suspend fun pending(limit: Int = 20): List<LocalAudioChunk>
+
+    @Query(
+        "SELECT * FROM audio_chunks WHERE state = 'DELETE_PENDING' OR " +
+            "(state = 'SYNCED' AND contentPath IS NOT NULL) ORDER BY startedAtEpochMs LIMIT :limit",
+    )
+    suspend fun localCleanupCandidates(limit: Int = 20): List<LocalAudioChunk>
+
+    @Query(
+        "UPDATE audio_chunks SET state = 'FAILED', syncAttempts = :attempts, lastError = :error " +
+            "WHERE id = :id AND state NOT IN ('SYNCED', 'DELETE_PENDING')",
+    )
+    suspend fun markFailedUnlessTerminal(id: String, attempts: Int, error: String): Int
 
     @Query("SELECT COUNT(*) FROM audio_chunks WHERE state IN ('READY', 'FAILED', 'UPLOADING')")
     fun observePendingCount(): Flow<Int>

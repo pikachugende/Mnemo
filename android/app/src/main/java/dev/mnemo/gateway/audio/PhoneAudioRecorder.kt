@@ -14,12 +14,12 @@ import dev.mnemo.gateway.data.PhoneRecordingStore
 import java.io.Closeable
 import java.security.SecureRandom
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -73,6 +73,7 @@ enum class PhoneRecordingStartResult {
     UNSUPPORTED_FORMAT,
     CLOSED,
     FAILED,
+    STOPPED_BEFORE_CAPTURE,
 }
 
 /**
@@ -80,8 +81,8 @@ enum class PhoneRecordingStartResult {
  *
  * This class never starts itself, registers a boot receiver, or owns a foreground service. The
  * UI/lifecycle owner must call [stopAndSave] when its visible activity stops, or [discard] when the
- * user cancels. [close] requests discard while capture is still in progress; once durable saving
- * has begun, it is allowed to finish so an acknowledged local recording is never corrupted.
+ * user cancels. A SAVE request is terminal: [discard] and [close] cannot downgrade it, and durable
+ * saving is allowed to finish so an acknowledged local recording is never corrupted.
  */
 class PhoneAudioRecorder(
     context: Context,
@@ -92,19 +93,27 @@ class PhoneAudioRecorder(
     private val store = PhoneRecordingStore(appContext, database)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val startMutex = Mutex()
+    private val lifecycleLock = Any()
+    private val pendingStop = RecordingStopSignal()
     private val _state = MutableStateFlow<PhoneRecordingState>(PhoneRecordingState.Idle)
     val state: StateFlow<PhoneRecordingState> = _state.asStateFlow()
 
     @Volatile private var active: CaptureSession? = null
     @Volatile private var closed = false
+    @Volatile private var starting = false
+    private val recovery = scope.async { store.recoverPendingCommits() }
 
     init {
         require(maximumDurationMs in 1..MAXIMUM_DURATION_MS)
     }
 
     suspend fun start(): PhoneRecordingStartResult = startMutex.withLock {
-        if (closed) return@withLock PhoneRecordingStartResult.CLOSED
-        if (active != null) return@withLock PhoneRecordingStartResult.ALREADY_ACTIVE
+        synchronized(lifecycleLock) {
+            if (closed) return@withLock PhoneRecordingStartResult.CLOSED
+            if (active != null || starting) return@withLock PhoneRecordingStartResult.ALREADY_ACTIVE
+            pendingStop.clear()
+            starting = true
+        }
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -112,6 +121,7 @@ class PhoneAudioRecorder(
                 PhoneRecordingError.PERMISSION_REQUIRED,
                 "Microphone permission has not been granted",
             )
+            finishStarting()
             return@withLock PhoneRecordingStartResult.PERMISSION_REQUIRED
         }
         if (!appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) {
@@ -119,39 +129,85 @@ class PhoneAudioRecorder(
                 PhoneRecordingError.MICROPHONE_UNAVAILABLE,
                 "This device does not report a microphone",
             )
+            finishStarting()
             return@withLock PhoneRecordingStartResult.MICROPHONE_UNAVAILABLE
         }
 
         _state.value = PhoneRecordingState.Starting
+        try {
+            recovery.await()
+        } catch (error: Throwable) {
+            _state.value = PhoneRecordingState.Error(
+                PhoneRecordingError.STORAGE_FAILED,
+                error.safeDetail(),
+            )
+            finishStarting()
+            return@withLock PhoneRecordingStartResult.FAILED
+        }
+        if (shouldStopBeforePreparing()) {
+            finishStarting(idle = true)
+            return@withLock PhoneRecordingStartResult.STOPPED_BEFORE_CAPTURE
+        }
         val session = try {
-            withContext(Dispatchers.IO) { openSession() }
+            withContext(Dispatchers.IO) { prepareSession() }
         } catch (error: UnsupportedAudioFormatException) {
             _state.value = PhoneRecordingState.Error(
                 PhoneRecordingError.UNSUPPORTED_FORMAT,
                 error.message ?: "No supported PCM16 microphone format",
             )
+            finishStarting()
             return@withLock PhoneRecordingStartResult.UNSUPPORTED_FORMAT
         } catch (error: Throwable) {
             _state.value = PhoneRecordingState.Error(
                 PhoneRecordingError.CAPTURE_FAILED,
                 error.safeDetail(),
             )
+            finishStarting()
             return@withLock PhoneRecordingStartResult.FAILED
         }
-        if (closed) {
+
+        var stoppedBeforeCapture = false
+        val activationError = runCatching {
+            synchronized(lifecycleLock) {
+                if (closed) pendingStop.request(RecordingStopMode.DISCARD)
+                val requested = pendingStop.current()
+                if (requested != null) {
+                    stoppedBeforeCapture = true
+                    starting = false
+                } else {
+                    session.recorder.startRecording()
+                    check(session.recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                        "Microphone did not enter recording state"
+                    }
+                    active = session
+                    starting = false
+                }
+            }
+        }.exceptionOrNull()
+        if (activationError != null || stoppedBeforeCapture) {
             stopAndRelease(session.recorder)
-            session.writer.abort()
-            _state.value = PhoneRecordingState.Idle
-            return@withLock PhoneRecordingStartResult.CLOSED
-        }
-        active = session
-        if (closed) {
-            active = null
-            stopAndRelease(session.recorder)
-            session.writer.abort()
-            _state.value = PhoneRecordingState.Idle
-            scope.cancel()
-            return@withLock PhoneRecordingStartResult.CLOSED
+            val cleanupError = runCatching { session.writer.abort() }.exceptionOrNull()
+            if (cleanupError != null) {
+                _state.value = PhoneRecordingState.Error(
+                    PhoneRecordingError.STORAGE_FAILED,
+                    cleanupError.safeDetail(),
+                )
+            } else if (activationError != null) {
+                _state.value = PhoneRecordingState.Error(
+                    PhoneRecordingError.CAPTURE_FAILED,
+                    activationError.safeDetail(),
+                )
+            } else {
+                _state.value = PhoneRecordingState.Idle
+            }
+            cancelScopeIfClosedAndInactive()
+            return@withLock if (closed) {
+                PhoneRecordingStartResult.CLOSED
+            } else if (activationError != null) {
+                PhoneRecordingStartResult.FAILED
+            } else {
+                PhoneRecordingStartResult.STOPPED_BEFORE_CAPTURE
+            }
         }
         _state.value = PhoneRecordingState.Recording(
             session.startedAtEpochMs,
@@ -164,10 +220,10 @@ class PhoneAudioRecorder(
     }
 
     /** Requests that the current foreground capture stop, finalize, and enter the durable queue. */
-    fun stopAndSave(): Boolean = requestStop(StopMode.SAVE)
+    fun stopAndSave(): Boolean = requestStop(RecordingStopMode.SAVE)
 
     /** Requests deletion of the temporary capture before it enters the durable queue. */
-    fun discard(): Boolean = requestStop(StopMode.DISCARD)
+    fun discard(): Boolean = requestStop(RecordingStopMode.DISCARD)
 
     fun clearResult() {
         if (active == null && (_state.value is PhoneRecordingState.Saved ||
@@ -178,37 +234,47 @@ class PhoneAudioRecorder(
     }
 
     override fun close() {
-        closed = true
-        if (active != null) {
-            if (_state.value !is PhoneRecordingState.Saving) discard()
-        } else if (_state.value !is PhoneRecordingState.Starting) {
+        var session: CaptureSession? = null
+        var cancelImmediately = false
+        synchronized(lifecycleLock) {
+            closed = true
+            session = active
+            if (session != null) {
+                session.stopSignal.request(RecordingStopMode.DISCARD)
+            } else if (starting) {
+                pendingStop.request(RecordingStopMode.DISCARD)
+            } else {
+                cancelImmediately = true
+            }
+        }
+        session?.let(::stopRecorder)
+        if (cancelImmediately) {
             scope.cancel()
         }
     }
 
-    private fun requestStop(mode: StopMode): Boolean {
-        val session = active ?: return false
-        if (mode == StopMode.DISCARD && _state.value is PhoneRecordingState.Saving) return false
-        if (mode == StopMode.DISCARD) {
-            session.stopMode.set(StopMode.DISCARD)
-        } else {
-            session.stopMode.compareAndSet(null, StopMode.SAVE)
-        }
-        runCatching {
-            if (session.recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                session.recorder.stop()
+    private fun requestStop(mode: RecordingStopMode): Boolean {
+        var session: CaptureSession? = null
+        val accepted = synchronized(lifecycleLock) {
+            session = active
+            when {
+                session != null -> session.stopSignal.request(mode)
+                starting -> pendingStop.request(mode)
+                else -> false
             }
         }
-        return true
+        if (accepted) session?.let(::stopRecorder)
+        return accepted
     }
 
     private suspend fun capture(session: CaptureSession) {
         var saving = false
+        var finalized = false
         var framesWritten = 0L
         val maximumFrames = session.sampleRate * maximumDurationMs / 1000L
         val buffer = ShortArray(session.readBufferSamples)
         try {
-            while (currentCoroutineContext().isActive && session.stopMode.get() == null &&
+            while (currentCoroutineContext().isActive && session.stopSignal.current() == null &&
                 framesWritten < maximumFrames
             ) {
                 val remainingSamples = ((maximumFrames - framesWritten) * CHANNELS)
@@ -217,10 +283,10 @@ class PhoneAudioRecorder(
                 val read = try {
                     session.recorder.read(buffer, 0, remainingSamples, AudioRecord.READ_BLOCKING)
                 } catch (error: IllegalStateException) {
-                    if (session.stopMode.get() != null) break else throw error
+                    if (session.stopSignal.current() != null) break else throw error
                 }
                 if (read < 0) {
-                    if (session.stopMode.get() != null) break
+                    if (session.stopSignal.current() != null) break
                     error("AudioRecord read failed with code $read")
                 }
                 if (read == 0) {
@@ -238,15 +304,15 @@ class PhoneAudioRecorder(
                 )
             }
             if (framesWritten >= maximumFrames) {
-                session.stopMode.compareAndSet(null, StopMode.SAVE)
+                session.stopSignal.request(RecordingStopMode.SAVE)
             }
             stopAndRelease(session.recorder)
-            when (session.stopMode.get() ?: StopMode.DISCARD) {
-                StopMode.DISCARD -> {
+            when (session.stopSignal.current() ?: RecordingStopMode.DISCARD) {
+                RecordingStopMode.DISCARD -> {
                     session.writer.abort()
                     _state.value = PhoneRecordingState.Idle
                 }
-                StopMode.SAVE -> {
+                RecordingStopMode.SAVE -> {
                     if (framesWritten == 0L) {
                         session.writer.abort()
                         _state.value = PhoneRecordingState.Error(
@@ -258,13 +324,7 @@ class PhoneAudioRecorder(
                     saving = true
                     _state.value = PhoneRecordingState.Saving
                     val wav = session.writer.finish()
-                    if (session.stopMode.get() == StopMode.DISCARD) {
-                        check(!wav.partFile.exists() || wav.partFile.delete()) {
-                            "Cannot discard finalized temporary recording"
-                        }
-                        _state.value = PhoneRecordingState.Idle
-                        return
-                    }
+                    finalized = true
                     val chunk = store.commit(
                         chunkId = session.chunkId,
                         sessionId = session.sessionId,
@@ -279,34 +339,50 @@ class PhoneAudioRecorder(
                 }
             }
         } catch (error: CancellationException) {
-            session.writer.abort()
-            _state.value = PhoneRecordingState.Idle
+            val cleanupError = if (finalized) {
+                null
+            } else {
+                runCatching { session.writer.abort() }.exceptionOrNull()
+            }
+            _state.value = if (cleanupError == null) {
+                PhoneRecordingState.Idle
+            } else {
+                PhoneRecordingState.Error(PhoneRecordingError.STORAGE_FAILED, cleanupError.safeDetail())
+            }
             throw error
         } catch (error: Throwable) {
-            session.writer.abort()
+            val cleanupError = if (finalized) {
+                null
+            } else {
+                runCatching { session.writer.abort() }.exceptionOrNull()
+            }
+            val reported = cleanupError ?: error
             _state.value = PhoneRecordingState.Error(
-                if (saving) PhoneRecordingError.STORAGE_FAILED else PhoneRecordingError.CAPTURE_FAILED,
-                error.safeDetail(),
+                if (saving || cleanupError != null || error is RecordingFileCleanupException) {
+                    PhoneRecordingError.STORAGE_FAILED
+                } else {
+                    PhoneRecordingError.CAPTURE_FAILED
+                },
+                reported.safeDetail(),
             )
         } finally {
             stopAndRelease(session.recorder)
-            if (active === session) active = null
-            if (closed) scope.cancel()
+            val shouldCancel = synchronized(lifecycleLock) {
+                if (active === session) active = null
+                closed
+            }
+            if (shouldCancel) scope.cancel()
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun openSession(): CaptureSession {
+    private fun prepareSession(): CaptureSession {
         val configured = createAudioRecord()
         val chunkId = UUID.randomUUID().toString()
         val writer = PcmWavWriter(store.partFile(chunkId), configured.sampleRate, CHANNELS)
         try {
             val startedAtEpochMs = System.currentTimeMillis()
             val monotonicStartUs = SystemClock.elapsedRealtimeNanos() / 1000L
-            configured.recorder.startRecording()
-            check(configured.recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                "Microphone did not enter recording state"
-            }
             return CaptureSession(
                 chunkId = chunkId,
                 sessionId = SESSION_RANDOM.nextLong(),
@@ -318,8 +394,12 @@ class PhoneAudioRecorder(
                 writer = writer,
             )
         } catch (error: Throwable) {
-            writer.abort()
-            configured.recorder.release()
+            val cleanupError = runCatching { writer.abort() }.exceptionOrNull()
+            runCatching { configured.recorder.release() }
+            if (cleanupError != null) {
+                cleanupError.addSuppressed(error)
+                throw cleanupError
+            }
             throw error
         }
     }
@@ -367,6 +447,30 @@ class PhoneAudioRecorder(
         runCatching { recorder.release() }
     }
 
+    private fun stopRecorder(session: CaptureSession) {
+        runCatching {
+            if (session.recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                session.recorder.stop()
+            }
+        }
+    }
+
+    private fun shouldStopBeforePreparing(): Boolean = synchronized(lifecycleLock) {
+        if (closed) pendingStop.request(RecordingStopMode.DISCARD)
+        pendingStop.current() != null
+    }
+
+    private fun finishStarting(idle: Boolean = false) {
+        synchronized(lifecycleLock) { starting = false }
+        if (idle) _state.value = PhoneRecordingState.Idle
+        cancelScopeIfClosedAndInactive()
+    }
+
+    private fun cancelScopeIfClosedAndInactive() {
+        val shouldCancel = synchronized(lifecycleLock) { closed && !starting && active == null }
+        if (shouldCancel) scope.cancel()
+    }
+
     private fun Throwable.safeDetail(): String =
         listOfNotNull(this::class.simpleName, message?.take(240)).joinToString(": ")
 
@@ -385,10 +489,8 @@ class PhoneAudioRecorder(
         val readBufferSamples: Int,
         val recorder: AudioRecord,
         val writer: PcmWavWriter,
-        val stopMode: AtomicReference<StopMode?> = AtomicReference(null),
+        val stopSignal: RecordingStopSignal = RecordingStopSignal(),
     )
-
-    private enum class StopMode { SAVE, DISCARD }
 
     private class UnsupportedAudioFormatException(message: String) : RuntimeException(message)
 

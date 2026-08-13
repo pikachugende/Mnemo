@@ -5,6 +5,7 @@ import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -55,5 +56,22 @@ class PcmWavWriterTest {
         writer.abort()
 
         assertFalse(part.exists())
+    }
+
+    @Test
+    fun abortReportsWhenSensitivePartCannotBeDeleted() {
+        val part = temporary.newFile("blocked.wav.part")
+        val writer = PcmWavWriter(part, sampleRate = 16_000)
+        writer.write(shortArrayOf(1, 2), 2)
+        assertTrue(part.delete())
+        assertTrue(part.mkdir())
+        assertTrue(part.resolve("kept").createNewFile())
+
+        try {
+            writer.abort()
+            fail("Expected discard failure")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message.orEmpty().contains("Cannot delete"))
+        }
     }
 }

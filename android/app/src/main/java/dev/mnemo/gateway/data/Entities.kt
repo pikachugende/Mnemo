@@ -51,6 +51,7 @@ enum class ChunkState {
     READY,
     UPLOADING,
     SYNCED,
+    DELETE_PENDING,
     FAILED,
 }
 

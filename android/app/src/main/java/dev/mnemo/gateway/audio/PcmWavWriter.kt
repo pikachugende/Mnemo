@@ -7,6 +7,9 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+internal class RecordingFileCleanupException(message: String, cause: Throwable? = null) :
+    IllegalStateException(message, cause)
+
 internal data class FinalizedWav(
     val partFile: File,
     val sampleRate: Int,
@@ -70,9 +73,15 @@ internal class PcmWavWriter(
     }
 
     fun abort() {
-        runCatching { output?.close() }
+        val closeError = runCatching { output?.close() }.exceptionOrNull()
         output = null
-        partFile.delete()
+        val deleted = !partFile.exists() || partFile.delete()
+        if (closeError != null || !deleted) {
+            throw RecordingFileCleanupException(
+                "Cannot delete discarded phone recording",
+                closeError,
+            )
+        }
     }
 
     override fun close() = abort()

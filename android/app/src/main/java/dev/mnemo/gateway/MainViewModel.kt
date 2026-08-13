@@ -217,7 +217,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 app.preferences.completeSetup(current.draft.gatewayConfig(), source!!)
             }.onSuccess {
                 ReminderScheduler.schedule(app)
-                SyncScheduler.enqueueForCurrentPolicy(app)
+                SyncScheduler.rescheduleForCurrentPolicy(app)
                 _setupGate.value = SetupGate.COMPLETE
                 _setupUiState.value = _setupUiState.value.copy(isSaving = false)
                 when (source) {
@@ -256,7 +256,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (memoryToken.isNotBlank()) app.secrets.setMemoryToken(memoryToken.trim())
             }.onSuccess {
                 ReminderScheduler.schedule(app)
-                SyncScheduler.enqueueForCurrentPolicy(app)
+                SyncScheduler.rescheduleForCurrentPolicy(app)
                 _message.value = "Einstellungen gespeichert"
             }
                 .onFailure { _message.value = it.message }

@@ -28,22 +28,22 @@ class AudioSyncWorker(
     private val app = appContext as MnemoApplication
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        var retryNeeded = !cleanupCommittedFiles()
         val config = app.preferences.current()
         val token = app.secrets.deviceToken()
-        if (!config.isServerConfigured || token.isNullOrBlank()) return@withContext Result.failure()
+        if (!config.isServerConfigured || token.isNullOrBlank()) {
+            return@withContext if (retryNeeded) Result.retry() else Result.failure()
+        }
 
-        var retryNeeded = false
         for (chunk in app.database.chunks().pending(20)) {
             val outcome = runCatching { upload(chunk, config.backendUrl, config.deviceId, token) }
             val error = outcome.exceptionOrNull()
             when {
                 error != null -> {
-                    app.database.chunks().update(
-                        chunk.copy(
-                            state = ChunkState.FAILED.name,
-                            syncAttempts = chunk.syncAttempts + 1,
-                            lastError = "${error::class.simpleName}: ${error.message}".take(1000),
-                        ),
+                    app.database.chunks().markFailedUnlessTerminal(
+                        id = chunk.id,
+                        attempts = chunk.syncAttempts + 1,
+                        error = "${error::class.simpleName}: ${error.message}".take(1000),
                     )
                     retryNeeded = true
                 }
@@ -139,38 +139,64 @@ class AudioSyncWorker(
                     )
                     return true
                 }
-                check(!file.exists() || file.delete()) { "Lokale Audiodatei konnte nicht gelöscht werden" }
-                app.database.chunks().update(
-                    chunk.copy(
-                        state = ChunkState.SYNCED.name,
-                        contentPath = null,
-                        syncAttempts = chunk.syncAttempts + 1,
-                        lastError = null,
-                        serverAcceptedAtEpochMs = System.currentTimeMillis(),
-                    ),
+                val accepted = chunk.copy(
+                    state = ChunkState.SYNCED.name,
+                    syncAttempts = chunk.syncAttempts + 1,
+                    lastError = null,
+                    serverAcceptedAtEpochMs = System.currentTimeMillis(),
                 )
-                return true
+                // Persist server acceptance before deleting the only local copy. If the process
+                // dies in cleanup, the next worker resumes from this terminal row.
+                app.database.chunks().update(accepted)
+                return cleanupLocalCopy(accepted)
             }
             val message = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty().take(1000)
             if (code == 410) {
-                check(!file.exists() || file.delete()) {
-                    "Gelöschte lokale Audiodatei konnte nicht entfernt werden"
-                }
-                app.database.chunks().delete(chunk.id)
-                return true
-            }
-            app.database.chunks().update(
-                chunk.copy(
-                    state = ChunkState.FAILED.name,
+                val pendingDelete = chunk.copy(
+                    state = ChunkState.DELETE_PENDING.name,
                     syncAttempts = chunk.syncAttempts + 1,
-                    lastError = "HTTP $code $message",
-                ),
+                    lastError = null,
+                )
+                app.database.chunks().update(pendingDelete)
+                return cleanupLocalCopy(pendingDelete)
+            }
+            app.database.chunks().markFailedUnlessTerminal(
+                id = chunk.id,
+                attempts = chunk.syncAttempts + 1,
+                error = "HTTP $code $message",
             )
             if (code in 400..499 && code != 408 && code != 429) return true // permanent failure
             return false
         } finally {
             connection.disconnect()
         }
+    }
+
+    private suspend fun cleanupCommittedFiles(): Boolean {
+        while (true) {
+            val candidates = app.database.chunks().localCleanupCandidates(20)
+            if (candidates.isEmpty()) return true
+            var complete = true
+            for (chunk in candidates) {
+                complete = cleanupLocalCopy(chunk) && complete
+            }
+            if (!complete) return false
+        }
+    }
+
+    private suspend fun cleanupLocalCopy(chunk: LocalAudioChunk): Boolean {
+        val path = chunk.contentPath
+        if (path != null) {
+            val file = File(path)
+            if (file.exists() && !file.delete()) return false
+        }
+        return runCatching {
+            if (chunk.state == ChunkState.DELETE_PENDING.name) {
+                app.database.chunks().delete(chunk.id)
+            } else {
+                app.database.chunks().update(chunk.copy(contentPath = null, lastError = null))
+            }
+        }.isSuccess
     }
 
     private fun downloadQuestionReply(
