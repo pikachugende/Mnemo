@@ -133,8 +133,28 @@ The default API address, `http://127.0.0.1:8080`, is reachable only on the serve
 phone, `localhost` refers to the phone, not the server. Mnemo requires an `https://` backend URL in
 the Android app.
 
-Use a TLS reverse proxy or a private VPN such as WireGuard or Tailscale. Do not forward port 8080
-from a router. See [deployment.md](deployment.md) for network, model, backup, and update details.
+Put Mnemo behind a TLS reverse proxy with a certificate trusted by Android. HTTPS remains mandatory
+when the phone connects through a private VPN such as WireGuard or Tailscale; the VPN may restrict
+reachability but does not replace TLS. Do not forward port 8080 from a router. See
+[deployment.md](deployment.md) for network, model, backup, and update details.
+
+Backend provisioning stays in the server terminal. Mnemo does not expose an unauthenticated web
+setup page. Open `.mnemo/credentials.env` on the server, then enter only these scoped Android values
+in the app's first-run wizard:
+
+- `MNEMO_BROWSER_URL`, replaced with the trusted HTTPS address exposed by your reverse proxy;
+- `MNEMO_DEVICE_ID`;
+- `MNEMO_DEVICE_TOKEN` as the upload token;
+- `MNEMO_MEMORY_TOKEN` as the memory token.
+
+Do not enter `MNEMO_ADMIN_TOKEN` in the Android app. The verifier confirms that the upload token is
+bound to the selected device and rejects credentials that can cross into the other token's
+read-only API, including an administrator token.
+
+After the connection check, choose **Phone microphone** to evaluate Mnemo without an ESP32, or
+choose **ESP32 wearable** and pair it. Phone capture is started explicitly from Chat, lasts at most
+60 seconds per recording, and uses the same durable offline queue and sync policy as wearable
+audio. The feature has not yet been validated on physical target phones.
 
 ## 3. Run a local backend on Windows with WSL 2
 
@@ -147,7 +167,8 @@ For local evaluation on a Windows PC:
 
 The repository does not provide native PowerShell backend provisioning. Docker Desktop and WSL
 settings differ between machines, so run `./scripts/preflight.sh backend` inside WSL before setup.
-The API still binds to loopback by default and still needs HTTPS or a private VPN for phone access.
+The API still binds to loopback by default and still needs a trusted HTTPS endpoint for phone
+access. A private VPN can be used in addition to HTTPS.
 
 ## 4. Build on Linux or macOS
 

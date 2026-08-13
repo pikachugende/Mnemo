@@ -1,13 +1,22 @@
 package dev.mnemo.gateway.data
 
 import java.net.HttpURLConnection
+import java.net.IDN
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.net.URLEncoder
 import java.net.URL
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
-data class ProbeResponse(val statusCode: Int, val body: String)
+data class ProbeResponse(
+    val statusCode: Int,
+    val body: String,
+    val responseUrl: String? = null,
+)
 
 fun interface HttpProbe {
     fun get(url: String, token: String?): ProbeResponse
@@ -26,49 +35,69 @@ class BackendConnectionVerifier(
         deviceToken: String,
         memoryToken: String,
     ): BackendVerificationResult {
+        val base = try {
+            parseBackendBase(config.backendUrl)
+        } catch (error: IllegalArgumentException) {
+            return BackendVerificationResult.Failure(error.message ?: INVALID_URL)
+        }
         val validationError = validateBackendCredentials(config, deviceToken, memoryToken)
         if (validationError != null) return BackendVerificationResult.Failure(validationError)
+        if (deviceToken == memoryToken) {
+            return BackendVerificationResult.Failure(
+                "Upload-Token und Memory-Token müssen getrennte Zugangsdaten sein.",
+            )
+        }
 
         return try {
-            val health = probe.get("${config.backendUrl}/health", null)
+            val health = checkedGet(base, "/health", null)
             if (health.statusCode !in 200..299) {
                 return BackendVerificationResult.Failure(
                     "Der Server ist erreichbar, aber der Statuscheck antwortet mit HTTP ${health.statusCode}.",
                 )
             }
-            if (!HEALTHY_STATUS.containsMatchIn(health.body)) {
+            val healthJson = health.body.asJsonObject("Der Statuscheck enthält kein gültiges JSON.")
+            if (healthJson.opt("status") != "ok" ||
+                healthJson.opt("database") != true ||
+                healthJson.opt("object_store") != true
+            ) {
                 return BackendVerificationResult.Failure(
                     "Der Server meldet einen eingeschränkten Zustand. Prüfe Datenbank und Audiospeicher.",
                 )
             }
 
-            val deviceId = URLEncoder.encode(config.deviceId, Charsets.UTF_8.name())
-            val ingest = probe.get(
-                "${config.backendUrl}/v1/ingest/devices/$deviceId/state",
+            val encodedDeviceId = URLEncoder.encode(config.deviceId, Charsets.UTF_8.name())
+                .replace("+", "%20")
+            val ingestPath = "/v1/ingest/devices/$encodedDeviceId/state"
+            val ingest = checkedGet(
+                base,
+                ingestPath,
                 deviceToken,
             )
-            if (ingest.statusCode == 401 || ingest.statusCode == 403) {
-                return BackendVerificationResult.Failure(
-                    "Geräte-ID oder Upload-Token wurde vom Server abgelehnt.",
-                )
-            }
-            if (ingest.statusCode !in 200..299) {
-                return BackendVerificationResult.Failure(
-                    "Der Upload-Zugang antwortet mit HTTP ${ingest.statusCode}.",
-                )
-            }
+            val ingestError = requireSuccess(ingest, "Upload-Zugang")
+                ?: validateIngestState(ingest.body, config.deviceId)
+            if (ingestError != null) return BackendVerificationResult.Failure(ingestError)
 
-            val memory = probe.get("${config.backendUrl}/v1/events?limit=1", memoryToken)
-            if (memory.statusCode == 401 || memory.statusCode == 403) {
-                return BackendVerificationResult.Failure(
-                    "Der Memory-Token wurde vom Server abgelehnt.",
-                )
-            }
-            if (memory.statusCode !in 200..299) {
-                return BackendVerificationResult.Failure(
-                    "Der Memory-Zugang antwortet mit HTTP ${memory.statusCode}.",
-                )
-            }
+            val deviceMemory = checkedGet(base, "/v1/events?limit=1", deviceToken)
+            val deviceScopeError = requireForbidden(
+                deviceMemory,
+                "Der Upload-Token ist zu weit berechtigt und darf keine Erinnerungen lesen.",
+                "Upload-Token",
+            )
+            if (deviceScopeError != null) return BackendVerificationResult.Failure(deviceScopeError)
+
+            val memory = checkedGet(base, "/v1/events?limit=1", memoryToken)
+            val memoryError = requireSuccess(memory, "Memory-Zugang")
+                ?: validateEventList(memory.body)
+            if (memoryError != null) return BackendVerificationResult.Failure(memoryError)
+
+            val memoryDevice = checkedGet(base, ingestPath, memoryToken)
+            val memoryScopeError = requireForbidden(
+                memoryDevice,
+                "Der Memory-Token ist zu weit berechtigt und darf keinen Geräte-Status lesen.",
+                "Memory-Token",
+            )
+            if (memoryScopeError != null) return BackendVerificationResult.Failure(memoryScopeError)
+
             BackendVerificationResult.Success
         } catch (_: UnknownHostException) {
             BackendVerificationResult.Failure("Der Servername wurde nicht gefunden. Prüfe die Backend-URL.")
@@ -76,6 +105,8 @@ class BackendConnectionVerifier(
             BackendVerificationResult.Failure("Die HTTPS-Verbindung ist nicht vertrauenswürdig.")
         } catch (_: SocketTimeoutException) {
             BackendVerificationResult.Failure("Der Server antwortet nicht. Versuche es erneut.")
+        } catch (_: ResponseTooLargeException) {
+            BackendVerificationResult.Failure("Die Serverantwort ist unerwartet groß.")
         } catch (error: Exception) {
             BackendVerificationResult.Failure(
                 error.message?.takeIf { it.isNotBlank() }
@@ -84,8 +115,61 @@ class BackendConnectionVerifier(
         }
     }
 
-    companion object {
-        private val HEALTHY_STATUS = Regex("\\\"status\\\"\\s*:\\s*\\\"ok\\\"")
+    private fun checkedGet(base: BackendBase, path: String, token: String?): ProbeResponse {
+        val requestUri = URI(base.url + path)
+        check(sameOrigin(base.uri, requestUri)) { "Die Prüfadresse verlässt das konfigurierte Backend." }
+        val response = probe.get(requestUri.toASCIIString(), token)
+        response.responseUrl?.let { returnedUrl ->
+            val responseUri = runCatching { URI(returnedUrl) }.getOrNull()
+                ?: error("Der Server hat eine ungültige Zieladresse gemeldet.")
+            check(sameOrigin(base.uri, responseUri)) {
+                "Der Server hat die Prüfung an eine andere Adresse umgeleitet."
+            }
+        }
+        return response
+    }
+
+    private fun requireSuccess(response: ProbeResponse, label: String): String? = when {
+        response.statusCode in 300..399 ->
+            "$label wurde umgeleitet. Prüfe die HTTPS-Proxy-Konfiguration."
+        response.statusCode == 401 || response.statusCode == 403 ->
+            "$label wurde vom Server abgelehnt."
+        response.statusCode !in 200..299 ->
+            "$label antwortet mit HTTP ${response.statusCode}."
+        else -> null
+    }
+
+    private fun requireForbidden(
+        response: ProbeResponse,
+        overprivilegedMessage: String,
+        label: String,
+    ): String? = when {
+        response.statusCode == 403 -> null
+        response.statusCode in 200..299 -> overprivilegedMessage
+        response.statusCode in 300..399 ->
+            "$label wurde umgeleitet. Prüfe die HTTPS-Proxy-Konfiguration."
+        response.statusCode == 401 -> "$label wurde vom Server abgelehnt."
+        else -> "$label liefert beim Berechtigungscheck HTTP ${response.statusCode}."
+    }
+
+    private fun validateIngestState(body: String, expectedDeviceId: String): String? {
+        val json = body.asJsonObject("Der Upload-Zugang enthält kein gültiges JSON.")
+        val highestSequence = json.opt("highest_contiguous_sequence")
+        return if (json.opt("device_id") == expectedDeviceId &&
+            (highestSequence == JSONObject.NULL || highestSequence is Number) &&
+            json.optJSONArray("recent_chunk_ids") != null
+        ) {
+            null
+        } else {
+            "Der Upload-Zugang liefert keinen passenden Geräte-Status."
+        }
+    }
+
+    private fun validateEventList(body: String): String? = try {
+        JSONArray(body)
+        null
+    } catch (_: JSONException) {
+        "Der Memory-Zugang liefert keine gültige Ereignisliste."
     }
 }
 
@@ -93,6 +177,7 @@ private class UrlConnectionHttpProbe : HttpProbe {
     override fun get(url: String, token: String?): ProbeResponse {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
+            connection.instanceFollowRedirects = false
             connection.requestMethod = "GET"
             connection.connectTimeout = 10_000
             connection.readTimeout = 20_000
@@ -102,21 +187,93 @@ private class UrlConnectionHttpProbe : HttpProbe {
             }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            return ProbeResponse(code, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+            return ProbeResponse(
+                statusCode = code,
+                body = stream?.use(::readBoundedBody).orEmpty(),
+                responseUrl = connection.url.toString(),
+            )
         } finally {
             connection.disconnect()
         }
     }
 }
 
+private data class BackendBase(val url: String, val uri: URI)
+
+private fun parseBackendBase(value: String): BackendBase {
+    val raw = value.trim().trimEnd('/')
+    val uri = runCatching { URI(raw) }.getOrElse { throw IllegalArgumentException(INVALID_URL) }
+    if (!uri.isAbsolute || !uri.scheme.equals("https", ignoreCase = true)) {
+        throw IllegalArgumentException("Die Backend-URL muss mit https:// beginnen.")
+    }
+    if (uri.rawUserInfo != null || uri.rawFragment != null || uri.rawQuery != null) {
+        throw IllegalArgumentException("Die Backend-URL darf keine Zugangsdaten, Abfrage oder Sprungmarke enthalten.")
+    }
+    val host = uri.host?.takeIf { it.isNotBlank() }
+        ?: throw IllegalArgumentException("Die Backend-URL braucht einen gültigen Servernamen.")
+    if (!host.contains(':')) {
+        val asciiHost = runCatching { IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES) }
+            .getOrElse {
+                throw IllegalArgumentException("Die Backend-URL braucht einen gültigen Servernamen.")
+            }
+        if (asciiHost.length > 253 || asciiHost.split('.').any { it.isBlank() || it.length > 63 }) {
+            throw IllegalArgumentException("Die Backend-URL braucht einen gültigen Servernamen.")
+        }
+    }
+    if (uri.port !in setOf(-1) && uri.port !in 1..65535) {
+        throw IllegalArgumentException("Die Backend-URL enthält einen ungültigen Port.")
+    }
+    val decodedSegments = uri.path.orEmpty().split('/')
+    if (uri.rawPath.orEmpty().contains("//") ||
+        uri.normalize().rawPath != uri.rawPath ||
+        decodedSegments.any { it == "." || it == ".." }
+    ) {
+        throw IllegalArgumentException("Die Backend-URL darf keine relativen Pfadsegmente enthalten.")
+    }
+    return BackendBase(raw, uri)
+}
+
+private fun sameOrigin(expected: URI, actual: URI): Boolean =
+    expected.scheme.equals(actual.scheme, ignoreCase = true) &&
+        expected.host.equals(actual.host, ignoreCase = true) &&
+        effectivePort(expected) == effectivePort(actual)
+
+private fun effectivePort(uri: URI): Int = if (uri.port == -1) 443 else uri.port
+
+private fun String.asJsonObject(errorMessage: String): JSONObject = try {
+    JSONObject(this)
+} catch (_: JSONException) {
+    throw IllegalArgumentException(errorMessage)
+}
+
+private fun readBoundedBody(stream: java.io.InputStream): String {
+    val bytes = ByteArray(MAX_RESPONSE_BYTES + 1)
+    var total = 0
+    while (total < bytes.size) {
+        val read = stream.read(bytes, total, bytes.size - total)
+        if (read < 0) break
+        total += read
+    }
+    if (total > MAX_RESPONSE_BYTES) throw ResponseTooLargeException()
+    return String(bytes, 0, total, Charsets.UTF_8)
+}
+
+private class ResponseTooLargeException : RuntimeException()
+
+private const val MAX_RESPONSE_BYTES = 64 * 1024
+private const val INVALID_URL = "Die Backend-URL ist ungültig."
+
 fun validateBackendCredentials(
     config: GatewayConfig,
     deviceToken: String,
     memoryToken: String,
-): String? = when {
-    !config.backendUrl.startsWith("https://") -> "Die Backend-URL muss mit https:// beginnen."
-    config.deviceId.isBlank() -> "Die Geräte-ID fehlt."
-    deviceToken.isBlank() -> "Der Upload-Token fehlt."
-    memoryToken.isBlank() -> "Der Memory-Token fehlt."
-    else -> null
+): String? {
+    val urlError = runCatching { parseBackendBase(config.backendUrl) }.exceptionOrNull()?.message
+    return when {
+        urlError != null -> urlError
+        config.deviceId.isBlank() -> "Die Geräte-ID fehlt."
+        deviceToken.isBlank() -> "Der Upload-Token fehlt."
+        memoryToken.isBlank() -> "Der Memory-Token fehlt."
+        else -> null
+    }
 }

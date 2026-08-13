@@ -3,6 +3,7 @@ package dev.mnemo.gateway.ui.setup
 import dev.mnemo.gateway.data.AudioSource
 import dev.mnemo.gateway.data.GatewayConfig
 import dev.mnemo.gateway.data.SyncMode
+import java.security.MessageDigest
 
 enum class SetupGate {
     LOADING,
@@ -44,12 +45,27 @@ data class SetupDraft(
         autoConnect = audioSource == AudioSource.WEARABLE,
     )
 
-    fun backendFingerprint(): String = listOf(
-        backendUrl.trim().trimEnd('/'),
-        deviceId.trim(),
-        deviceToken.trim(),
-        memoryToken.trim(),
-    ).joinToString("\u0000")
+    fun backendFingerprint(): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        listOf(
+            backendUrl.trim().trimEnd('/'),
+            deviceId.trim(),
+            deviceToken.trim(),
+            memoryToken.trim(),
+        ).forEach { value ->
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            digest.update(
+                byteArrayOf(
+                    (bytes.size ushr 24).toByte(),
+                    (bytes.size ushr 16).toByte(),
+                    (bytes.size ushr 8).toByte(),
+                    bytes.size.toByte(),
+                ),
+            )
+            digest.update(bytes)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 }
 
 sealed interface BackendVerificationState {
@@ -68,6 +84,16 @@ data class SetupUiState(
     val hasStoredMemoryToken: Boolean = false,
     val validationMessage: String? = null,
     val isSaving: Boolean = false,
+)
+
+fun SetupUiState.afterSuccessfulPersistence(): SetupUiState = copy(
+    draft = draft.copy(deviceToken = "", memoryToken = ""),
+    backendVerification = BackendVerificationState.Idle,
+    verifiedFingerprint = null,
+    hasStoredDeviceToken = true,
+    hasStoredMemoryToken = true,
+    validationMessage = null,
+    isSaving = false,
 )
 
 fun validateSetupStep(state: SetupUiState): String? = when (state.step) {

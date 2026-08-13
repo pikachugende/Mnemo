@@ -40,6 +40,7 @@ import dev.mnemo.gateway.ui.setup.BackendVerificationState
 import dev.mnemo.gateway.ui.setup.SetupDraft
 import dev.mnemo.gateway.ui.setup.SetupGate
 import dev.mnemo.gateway.ui.setup.SetupUiState
+import dev.mnemo.gateway.ui.setup.afterSuccessfulPersistence
 import dev.mnemo.gateway.ui.setup.validateSetupStep
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -219,7 +220,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ReminderScheduler.schedule(app)
                 SyncScheduler.rescheduleForCurrentPolicy(app)
                 _setupGate.value = SetupGate.COMPLETE
-                _setupUiState.value = _setupUiState.value.copy(isSaving = false)
+                _setupUiState.value = _setupUiState.value.afterSuccessfulPersistence()
                 when (source) {
                     AudioSource.WEARABLE -> {
                         if (canConnectWearable()) {

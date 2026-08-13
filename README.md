@@ -9,8 +9,9 @@
 ![Architecture](https://img.shields.io/badge/architecture-local--first-2F6B5F)
 ![Cloud](https://img.shields.io/badge/cloud-required-no-30415D)
 
-Mnemo records speech on an ESP32-S3 wearable, relays it through Android, and turns it into
-searchable memories on a self-hosted server.
+Mnemo records speech with an Android phone or an ESP32-S3 wearable and turns it into searchable
+memories on a self-hosted server. Phone capture provides a hardware-free evaluation path; the
+wearable adds buffered, low-power collection over Bluetooth.
 
 </div>
 
@@ -38,6 +39,8 @@ not need the wearable or backend to compile the Android app.
 ## What works
 
 - Audio is journaled to microSD before BLE transfer.
+- The Android app can explicitly record up to 60 seconds with the phone microphone for testing
+  without an ESP32.
 - Android stores received frames before acknowledging them and queues uploads while offline.
 - The backend supports local transcription, event extraction, keyword and semantic search,
   cited chat answers, tasks, and summaries.
@@ -98,13 +101,16 @@ Install Docker Engine with Compose v2, clone the repository, and run:
 ./scripts/setup-backend.sh
 ```
 
-The setup script creates private local secrets, starts PostgreSQL, the API, and the worker, waits
+Backend provisioning is terminal-only. The setup script creates private local secrets, starts
+PostgreSQL, the API, and the worker, waits
 for the health check, and writes the first administrator and Android credentials to the ignored
 `.mnemo/credentials.env` file. It does not replace an existing `.env` or credentials file.
 
-The API binds to `127.0.0.1` by default. Use a private VPN or TLS reverse proxy before connecting a
-phone. Do not forward port 8080 directly to the internet. See [deployment.md](docs/deployment.md)
-for model choices, credentials, backups, and updates.
+The API binds to `127.0.0.1` by default. The Android app always requires a trusted HTTPS URL,
+including when the phone reaches the server through a private VPN. Put the API behind a TLS reverse
+proxy; a VPN may additionally restrict who can reach it. Do not forward port 8080 directly to the
+internet. See [deployment.md](docs/deployment.md) for model choices, credentials, backups, and
+updates.
 
 For local evaluation on Windows, use Docker Desktop with WSL 2 integration and run the Linux
 commands inside WSL. The repository does not include native PowerShell backend provisioning.

@@ -1,12 +1,14 @@
+import base64
 import hashlib
 import io
+import json
 import wave
 from array import array
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -17,6 +19,7 @@ from app.api import (
     bootstrap_admin,
     delete_event,
     grant_token,
+    ingest_chunk,
     ingest_state,
     revoke_token,
 )
@@ -32,6 +35,10 @@ from app.models import (
     Transcript,
     json_array_contains,
 )
+from app.pipeline import ChunkProcessor
+from app.providers.embeddings import HashingEmbedder
+from app.providers.llm import MemoryIntelligence
+from app.providers.transcription import TranscriptionResult, TranscriptSegment, TranscriptWord
 from app.schemas import ChunkMetadata, TokenGrantRequest
 from app.security import Principal
 from app.settings import Settings
@@ -84,6 +91,113 @@ async def test_administrator_bootstrap_is_one_time(tmp_path):
             session,
         )
         assert (await session.get(ApiToken, granted.token_id)).revoked_at is not None
+    await engine.dispose()
+
+
+class WavInspectingTranscriber:
+    async def transcribe(self, path, content_type):
+        assert content_type == "audio/wav"
+        with wave.open(str(path), "rb") as reader:
+            assert reader.getnchannels() == 1
+            assert reader.getsampwidth() == 2
+            assert reader.getframerate() == 16_000
+            assert reader.getnframes() == 16_000
+        return TranscriptionResult(
+            text="Telefonaufnahme für den WAV-Vertrag.",
+            language="de",
+            language_probability=1.0,
+            words=[TranscriptWord("Telefonaufnahme", 0.0, 0.5, 1.0)],
+            segments=[TranscriptSegment("Telefonaufnahme für den WAV-Vertrag.", 0.0, 1.0)],
+            provider="wav-contract-test",
+            model="fixture-v1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_phone_pcm16_wav_ingests_and_reaches_transcription_pipeline(tmp_path):
+    settings, engine, sessions = await database(tmp_path, "phone-wav.db")
+    store = ContentAddressedStore(settings)
+    wav = io.BytesIO()
+    with wave.open(wav, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(16_000)
+        writer.writeframes(array("h", [800] * 16_000).tobytes())
+    content = wav.getvalue()
+    digest = hashlib.sha256(content).digest()
+    chunk_id = "10000000-0000-0000-0000-000000000010"
+    started_at = datetime.now(UTC) - timedelta(seconds=1)
+
+    async def receive():
+        return {"type": "http.request", "body": content, "more_body": False}
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "PUT",
+            "path": f"/v1/ingest/chunks/{chunk_id}",
+            "headers": [(b"content-type", b"audio/wav")],
+        },
+        receive,
+    )
+    metadata = {
+        "device_id": None,
+        "session_id": "phone-session-1",
+        "first_sequence": 0,
+        "final_sequence": 0,
+        "started_at": started_at.isoformat(),
+        "ended_at": (started_at + timedelta(seconds=1)).isoformat(),
+        "monotonic_start_us": 42_000,
+        "clock_uncertainty_ms": 1_000,
+        "duration_ms": 1_000,
+        "codec": "wav",
+        "sample_rate": 16_000,
+        "channels": 1,
+        "recording_kind": "ambient",
+    }
+
+    async with sessions() as session:
+        device = Device(name="phone", hardware_id="phone-wav-contract")
+        session.add(device)
+        await session.flush()
+        metadata["device_id"] = device.id
+        metadata_header = base64.urlsafe_b64encode(
+            json.dumps(metadata, separators=(",", ":")).encode()
+        ).decode().rstrip("=")
+
+        accepted = await ingest_chunk(
+            chunk_id=chunk_id,
+            request=request,
+            response=Response(),
+            principal=Principal("device-token", frozenset({"audio:ingest"}), device.id),
+            session=session,
+            runtime=SimpleNamespace(store=store),
+            idempotency_key=chunk_id,
+            digest_header=f"sha-256={base64.b64encode(digest).decode()}",
+            metadata_header=metadata_header,
+        )
+        assert accepted.created is True
+
+        chunk = await session.get(AudioChunk, chunk_id)
+        assert (chunk.codec, chunk.content_type, chunk.sample_rate, chunk.channels) == (
+            "wav",
+            "audio/wav",
+            16_000,
+            1,
+        )
+        processor = ChunkProcessor(
+            settings,
+            store,
+            WavInspectingTranscriber(),
+            HashingEmbedder(384),
+            MemoryIntelligence(settings),
+        )
+        event = await processor.process(session, chunk_id)
+        await session.commit()
+        transcript = await session.scalar(select(Transcript).where(Transcript.chunk_id == chunk_id))
+        assert event is not None
+        assert transcript.provider == "wav-contract-test"
+        assert "WAV-Vertrag" in event.transcript
     await engine.dispose()
 
 

@@ -31,6 +31,41 @@ class SetupModelsTest {
     }
 
     @Test
+    fun backendFingerprintIsOneWayAndTracksEveryCredentialField() {
+        val draft = SetupDraft(
+            backendUrl = "https://mnemo.example",
+            deviceId = "phone",
+            deviceToken = "upload-super-secret",
+            memoryToken = "memory-super-secret",
+        )
+        val fingerprint = draft.backendFingerprint()
+
+        assertEquals(64, fingerprint.length)
+        assertFalse(fingerprint.contains(draft.deviceToken))
+        assertFalse(fingerprint.contains(draft.memoryToken))
+        assertEquals(fingerprint, draft.copy().backendFingerprint())
+        assertTrue(fingerprint != draft.copy(memoryToken = "changed").backendFingerprint())
+    }
+
+    @Test
+    fun successfulPersistenceClearsRawSecretsAndVerificationMarker() {
+        val state = SetupUiState(
+            draft = SetupDraft(deviceToken = "upload", memoryToken = "memory"),
+            backendVerification = BackendVerificationState.Success,
+            verifiedFingerprint = "digest",
+            isSaving = true,
+        ).afterSuccessfulPersistence()
+
+        assertEquals("", state.draft.deviceToken)
+        assertEquals("", state.draft.memoryToken)
+        assertNull(state.verifiedFingerprint)
+        assertEquals(BackendVerificationState.Idle, state.backendVerification)
+        assertTrue(state.hasStoredDeviceToken)
+        assertTrue(state.hasStoredMemoryToken)
+        assertFalse(state.isSaving)
+    }
+
+    @Test
     fun phoneSourceNeedsNoWearableAddress() {
         val state = SetupUiState(
             step = SetupStep.SOURCE,
