@@ -2,6 +2,17 @@
 
 ## First start
 
+For a first local macOS/Linux installation, the safe guided path is:
+
+```bash
+./scripts/setup-backend.sh
+```
+
+It performs the steps below, generates independent secrets without replacing existing files,
+waits for health, and stores the one-time credentials in ignored `.mnemo/credentials.env`. See the
+[beginner setup guide](beginner-setup.md) for exact prerequisites and recovery behavior. The manual
+procedure remains documented here for operators who need full control.
+
 1. Install Docker Engine/Compose on the NAS or Linux host.
 2. Copy `.env.example` to `.env`.
 3. Generate independent random values for `POSTGRES_PASSWORD` and `MNEMO_BOOTSTRAP_TOKEN`. Do not use the examples.
@@ -71,7 +82,10 @@ on unattended upgrades.
 
 ## Network exposure
 
-The Compose file binds port 8080 for local setup. For real use, put it behind a TLS reverse proxy or a private VPN such as WireGuard/Tailscale and do not forward port 8080 directly from the internet. Restrict model endpoints to the private Docker/LAN network.
+The example binds port 8080 to `127.0.0.1` by default. Keep it on loopback for local setup. For real
+phone access, put it behind a TLS reverse proxy or a private VPN such as WireGuard/Tailscale and do
+not forward port 8080 directly from the internet. `MNEMO_API_BIND` can change the host bind only
+after that network design is in place. Restrict model endpoints to the private Docker/LAN network.
 
 ## Backup
 

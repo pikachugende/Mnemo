@@ -14,6 +14,9 @@ small, well-explained changes are easier to review than broad rewrites.
 
 ## Development setup
 
+New contributors can run `./scripts/preflight.sh all` for actionable prerequisite checks. The
+complete first-time walkthrough is [docs/beginner-setup.md](docs/beginner-setup.md).
+
 Backend checks require Python 3.11–3.14:
 
 ```bash
@@ -30,7 +33,7 @@ Portable firmware checks require a C11 compiler:
 make firmware-host-test
 ```
 
-The Android application uses JDK 17, Android SDK 37, and the checked-in Gradle wrapper:
+The Android application uses JDK 17+, Android SDK Platform 37.0, and the checked-in Gradle wrapper:
 
 ```bash
 cd android

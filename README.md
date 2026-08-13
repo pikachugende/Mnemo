@@ -20,6 +20,21 @@ gateway, and turn it into searchable, cited memories on infrastructure you contr
 > Read the [feasibility](docs/feasibility.md) and [threat-model](docs/threat-model.md)
 > documents before using it with real people or sensitive data.
 
+## New to Android and Docker? Start here
+
+You do **not** need the wearable or backend just to compile the Android app.
+
+| What you want | Install first | Then run |
+|---|---|---|
+| Build an Android APK on macOS | [Android Studio](https://developer.android.com/studio), with SDK Platform 37.0 | `./scripts/build-android.sh` |
+| Start the local backend | [Docker Desktop](https://www.docker.com/products/docker-desktop/), opened and running | `./scripts/setup-backend.sh` |
+| Check everything without changing it | Android Studio and Docker Desktop | `./scripts/preflight.sh all` |
+
+The helpers explain exactly what is missing, discover Android Studio's bundled JDK, generate
+strong local secrets without overwriting existing files, and print the finished APK path. Read the
+step-by-step [Beginner setup guide](docs/beginner-setup.md) before trying to connect a phone or
+wearable. Windows and Linux instructions—and the honest limits of automation—are included there.
+
 ## Why Mnemo
 
 Personal memory assistants should not require sending a life archive to a subscription
@@ -86,23 +101,24 @@ and versioned [BLE](protocol/ble-v1.md) and [HTTP](protocol/http-v1.md) protocol
 - Enough RAM and disk for the transcription/embedding models you select
 - A private LAN, VPN, or TLS reverse proxy for anything beyond local evaluation
 
-### Run it
+### Recommended first run
 
 ```bash
-cp .env.example .env
-# Edit .env and replace every CHANGE_ME value with independent random secrets.
-docker compose up --build -d
-curl --fail http://localhost:8080/health
+./scripts/setup-backend.sh
 ```
 
-Open [`http://localhost:8080/docs`](http://localhost:8080/docs), call the one-time
-`POST /v1/admin/bootstrap` endpoint with `X-Mnemo-Bootstrap-Token`, then create separate,
-least-privilege memory and device tokens. The complete procedure, local Ollama/Speaches
-profiles, backup instructions, and exposure guidance are in
-[docs/deployment.md](docs/deployment.md).
+The helper performs a read-only prerequisite check, creates `.env` with independent random
+secrets, starts Compose, waits for health, and performs the one-time credential bootstrap. It
+never replaces an existing `.env` or credential file. Credentials are written with owner-only
+permissions to ignored `.mnemo/credentials.env`; move the administrator token to a password
+manager and never commit either file.
 
-The default deployment keeps services on the local Docker network and exposes only the
-API. It contacts no cloud model provider unless you explicitly configure an external URL.
+Open [`http://localhost:8080/docs`](http://localhost:8080/docs) after the script succeeds. The
+manual procedure, local Ollama/Speaches profiles, backup instructions, and exposure guidance are
+in [docs/deployment.md](docs/deployment.md).
+
+The default deployment keeps services on the local Docker network and binds the API to host
+loopback only. It contacts no cloud model provider unless you explicitly configure an external URL.
 Model weights selected for local providers are downloaded on first use.
 
 ## Build the edge components
@@ -110,9 +126,11 @@ Model weights selected for local providers are downloaded on first use.
 - **Wearable:** follow the pin map, physical privacy requirements, and ESP-IDF steps in
   [firmware/README.md](firmware/README.md). Do not connect the microphone as described for
   daily use until the physical cutoff and indicator are present.
-- **Android:** open [`android/`](android/) in Android Studio with JDK 17 and Android SDK 37,
-  or run `cd android && ./gradlew testDebugUnitTest`. Pair through Android's companion-device
-  flow and configure separate memory/device credentials.
+- **Android:** install Android Studio and SDK Platform 37.0, then run
+  `./scripts/build-android.sh`. The APK lands at
+  `android/app/build/outputs/apk/debug/app-debug.apk`; use `./scripts/build-android.sh --install`
+  after enabling USB debugging. Pair through Android's companion-device flow and configure
+  separate memory/device credentials.
 
 ## Verification
 
@@ -141,6 +159,7 @@ acoustics, and long-running phone behavior remain explicit validation gates. See
 | [Threat model](docs/threat-model.md) | Sensitive-data risks and required production controls |
 | [Feasibility](docs/feasibility.md) | Audio, storage, battery, BLE, speaker, and hardware test assumptions |
 | [Verification](docs/verification.md) | Checks actually run and checks still requiring target hardware/toolchains |
+| [Beginner setup](docs/beginner-setup.md) | Install Docker/Android tools, build/install the APK, and understand each first-run credential |
 
 ## Contributing
 

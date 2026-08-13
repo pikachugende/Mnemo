@@ -1,4 +1,5 @@
 .env
+.mnemo/
 .DS_Store
 .venv/
 __pycache__/
@@ -14,8 +15,10 @@ htmlcov/
 /models/
 backend/.venv/
 android/.gradle/
+android/.kotlin/
 android/local.properties
 android/**/build/
+android/app/schemas/
 firmware/build/
 firmware/sdkconfig
 firmware/sdkconfig.old

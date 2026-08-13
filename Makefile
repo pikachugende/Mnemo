@@ -1,10 +1,25 @@
-.PHONY: backend-test backend-lint firmware-host-test compose-validate verify up down logs
+.PHONY: setup doctor android-apk android-install helper-test backend-test backend-lint firmware-host-test compose-validate verify up down logs
+
+setup:
+	./scripts/setup-backend.sh
+
+doctor:
+	./scripts/preflight.sh all
+
+android-apk:
+	./scripts/build-android.sh
+
+android-install:
+	./scripts/build-android.sh --install
+
+helper-test:
+	./scripts/tests/test_helpers.sh
 
 backend-test:
 	cd backend && pytest
 
 backend-lint:
-	cd backend && ruff check .
+	cd backend && ruff check . ../scripts
 
 firmware-host-test:
 	cc -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L \
@@ -25,7 +40,7 @@ compose-validate:
 		--profile speech --profile llm \
 		config --no-env-resolution --quiet
 
-verify: backend-lint backend-test firmware-host-test compose-validate
+verify: helper-test backend-lint backend-test firmware-host-test compose-validate
 
 up:
 	docker compose up --build -d
