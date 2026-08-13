@@ -254,8 +254,9 @@ private fun SettingsScreen(
     var backend by rememberSaveable(stored.backendUrl) { mutableStateOf(stored.backendUrl) }
     var deviceId by rememberSaveable(stored.deviceId) { mutableStateOf(stored.deviceId) }
     var address by rememberSaveable(stored.wearableAddress) { mutableStateOf(stored.wearableAddress) }
-    var deviceToken by rememberSaveable { mutableStateOf("") }
-    var memoryToken by rememberSaveable { mutableStateOf("") }
+    // Credentials must never be serialized into Android's saved-instance-state bundle.
+    var deviceToken by remember { mutableStateOf("") }
+    var memoryToken by remember { mutableStateOf("") }
     var syncMode by rememberSaveable(stored.syncMode) { mutableStateOf(stored.syncMode) }
     val setupBlocked = recordingState.blocksSetupRestart()
     LazyColumn(

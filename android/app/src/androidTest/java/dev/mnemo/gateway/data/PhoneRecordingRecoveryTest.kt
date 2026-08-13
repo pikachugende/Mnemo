@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,6 +85,48 @@ class PhoneRecordingRecoveryTest {
             assertEquals(listOf(chunk.id), database.chunks().pending().map(LocalAudioChunk::id))
         } finally {
             database.close()
+        }
+    }
+
+    @Test
+    fun staleJournalAfterBackgroundCleanupDoesNotBlockRecovery() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val store = PhoneRecordingStore(context, database)
+        val chunkId = UUID.randomUUID().toString()
+        val part = store.partFile(chunkId)
+        val root = checkNotNull(part.parentFile)
+        val journal = File(root, chunkId + PhoneRecordingCommitJournal.SUFFIX)
+        try {
+            val wav = PcmWavWriter(part, sampleRate = 16_000).run {
+                write(ShortArray(1_600) { 21 }, 1_600)
+                finish()
+            }
+            PhoneRecordingCommitJournal.write(
+                root,
+                PhoneRecordingCommitRecord(
+                    chunkId = chunkId,
+                    sessionId = 7,
+                    startedAtEpochMs = 1_700_000_000_000,
+                    monotonicStartUs = 456_000,
+                    durationMs = wav.durationMs,
+                    sampleRate = wav.sampleRate,
+                    channels = wav.channels,
+                    sha256Hex = sha256(part),
+                    byteSize = part.length(),
+                ),
+            )
+            assertTrue(part.delete())
+
+            store.recoverPendingCommits()
+
+            assertFalse(journal.exists())
+            assertNull(database.chunks().get(chunkId))
+        } finally {
+            database.close()
+            part.delete()
+            journal.delete()
+            File(root, chunkId + PhoneRecordingCommitJournal.TEMP_SUFFIX).delete()
         }
     }
 

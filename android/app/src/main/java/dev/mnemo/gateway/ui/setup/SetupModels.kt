@@ -3,6 +3,7 @@ package dev.mnemo.gateway.ui.setup
 import dev.mnemo.gateway.data.AudioSource
 import dev.mnemo.gateway.data.GatewayConfig
 import dev.mnemo.gateway.data.SyncMode
+import dev.mnemo.gateway.data.normalizeBackendUrl
 import java.security.MessageDigest
 
 enum class SetupGate {
@@ -38,7 +39,7 @@ data class SetupDraft(
     val syncMode: SyncMode = SyncMode.WIFI_ONLY,
 ) {
     fun gatewayConfig(): GatewayConfig = GatewayConfig(
-        backendUrl = backendUrl.trim().trimEnd('/'),
+        backendUrl = normalizeBackendUrl(backendUrl),
         deviceId = deviceId.trim(),
         wearableAddress = wearableAddress.trim().uppercase(),
         syncMode = syncMode,

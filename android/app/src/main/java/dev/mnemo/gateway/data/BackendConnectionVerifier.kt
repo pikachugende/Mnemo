@@ -201,7 +201,7 @@ private class UrlConnectionHttpProbe : HttpProbe {
 private data class BackendBase(val url: String, val uri: URI)
 
 private fun parseBackendBase(value: String): BackendBase {
-    val raw = value.trim().trimEnd('/')
+    val raw = normalizeBackendUrl(value)
     val uri = runCatching { URI(raw) }.getOrElse { throw IllegalArgumentException(INVALID_URL) }
     if (!uri.isAbsolute || !uri.scheme.equals("https", ignoreCase = true)) {
         throw IllegalArgumentException("Die Backend-URL muss mit https:// beginnen.")
@@ -231,6 +231,15 @@ private fun parseBackendBase(value: String): BackendBase {
         throw IllegalArgumentException("Die Backend-URL darf keine relativen Pfadsegmente enthalten.")
     }
     return BackendBase(raw, uri)
+}
+
+internal fun normalizeBackendUrl(value: String): String {
+    val trimmed = value.trim().trimEnd('/')
+    return if (trimmed.startsWith("https://", ignoreCase = true)) {
+        "https://" + trimmed.substring("https://".length)
+    } else {
+        trimmed
+    }
 }
 
 private fun sameOrigin(expected: URI, actual: URI): Boolean =

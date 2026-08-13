@@ -8,7 +8,7 @@ class BackendConnectionVerifierTest {
     private val config = GatewayConfig(
         backendUrl = "https://mnemo.example",
         deviceId = "device 1",
-        syncPolicy = SyncPolicy.CONTINUOUS,
+        syncMode = SyncMode.ALWAYS,
     )
 
     @Test
@@ -237,6 +237,21 @@ class BackendConnectionVerifierTest {
             ),
         )
         assertTrue(requested.all { it.startsWith("https://mnemo.example/base/") })
+
+        requested.clear()
+        assertEquals(
+            BackendVerificationResult.Success,
+            verifier.verify(
+                config.copy(backendUrl = "HTTPS://mnemo.example/base"),
+                DEVICE_TOKEN,
+                MEMORY_TOKEN,
+            ),
+        )
+        assertTrue(requested.all { it.startsWith("https://mnemo.example/base/") })
+        assertEquals(
+            "https://mnemo.example/base",
+            normalizeBackendUrl("HTTPS://mnemo.example/base/"),
+        )
     }
 
     private fun validResponse(url: String, token: String?): ProbeResponse = when {

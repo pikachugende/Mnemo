@@ -131,10 +131,13 @@ internal class PhoneRecordingStore(
         val existing = database.chunks().get(record.chunkId)
         val part = File(root, "${record.chunkId}.wav.part")
         val destination = File(root, "${record.chunkId}.wav")
-        if (existing?.state == ChunkState.SYNCED.name && existing.contentPath == null) {
-            deleteRequired(part, "Cannot remove stale synchronized phone recording part")
-            deleteRequired(destination, "Cannot remove stale synchronized phone recording")
-            deleteRequired(journal, "Cannot remove synchronized phone recording journal")
+        val terminal = existing?.state == ChunkState.SYNCED.name ||
+            existing?.state == ChunkState.DELETE_PENDING.name
+        val alreadyCleaned = existing == null && !part.exists() && !destination.exists()
+        if (terminal || alreadyCleaned) {
+            deleteRequired(part, "Cannot remove stale terminal phone recording part")
+            deleteRequired(destination, "Cannot remove stale terminal phone recording")
+            deleteRequired(journal, "Cannot remove terminal phone recording journal")
             return false
         }
         if (!destination.exists()) {

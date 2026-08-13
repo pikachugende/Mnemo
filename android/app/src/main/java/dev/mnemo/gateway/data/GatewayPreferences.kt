@@ -19,7 +19,8 @@ data class GatewayConfig(
     val syncMode: SyncMode = SyncMode.WIFI_ONLY,
     val autoConnect: Boolean = true,
 ) {
-    val isServerConfigured: Boolean get() = backendUrl.startsWith("https://") && deviceId.isNotBlank()
+    val isServerConfigured: Boolean
+        get() = backendUrl.startsWith("https://", ignoreCase = true) && deviceId.isNotBlank()
 }
 
 enum class AudioSource {
@@ -67,7 +68,7 @@ class GatewayPreferences(private val context: Context) {
 
     val config: Flow<GatewayConfig> = context.gatewayDataStore.data.map { values ->
         GatewayConfig(
-            backendUrl = values[Keys.backendUrl].orEmpty().trimEnd('/'),
+            backendUrl = normalizeBackendUrl(values[Keys.backendUrl].orEmpty()),
             deviceId = values[Keys.deviceId].orEmpty(),
             wearableAddress = values[Keys.wearableAddress].orEmpty(),
             syncMode = runCatching { SyncMode.valueOf(values[Keys.syncMode].orEmpty()) }
@@ -97,7 +98,7 @@ class GatewayPreferences(private val context: Context) {
     private fun androidx.datastore.preferences.core.MutablePreferences.writeConfig(
         config: GatewayConfig,
     ) {
-        this[Keys.backendUrl] = config.backendUrl.trim().trimEnd('/')
+        this[Keys.backendUrl] = normalizeBackendUrl(config.backendUrl)
         this[Keys.deviceId] = config.deviceId.trim()
         this[Keys.wearableAddress] = config.wearableAddress.trim().uppercase()
         this[Keys.syncMode] = config.syncMode.name
