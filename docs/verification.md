@@ -30,9 +30,11 @@ MNEMO_ENV_FILE=.env.example docker compose --env-file .env.example \
 
 Not verified in this workspace:
 
-- Android compilation/tests: no JDK 17 or Android SDK is installed here. The complete official
-  Gradle 9.5 wrapper is included and its JAR/distribution checksums were verified against Gradle's
-  published SHA-256 values.
+- Android compilation/tests were not available in the original local delivery workspace because
+  JDK 17 and Android SDK were absent. The repository's GitHub Actions workflow now compiles the app
+  and runs `testDebugUnitTest`; check the current CI result before relying on a commit. The complete
+  official Gradle 9.5 wrapper is included and its JAR/distribution checksums were verified against
+  Gradle's published SHA-256 values.
 - Full ESP-IDF firmware link/flash: ESP-IDF is not installed here.
 - Container image build/start: the Docker CLI is present, but its daemon is not running.
 - BLE throughput, Android background survival, battery duration, RF, SD brownout, microphone WER,

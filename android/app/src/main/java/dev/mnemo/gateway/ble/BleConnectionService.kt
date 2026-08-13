@@ -169,7 +169,12 @@ class BleConnectionService : Service() {
             @Suppress("MissingPermission")
             gatt?.close()
             @Suppress("MissingPermission")
-            gatt = device.connectGatt(this@BleConnectionService, true, callback, BluetoothGatt.TRANSPORT_LE)
+            gatt = device.connectGatt(
+                this@BleConnectionService,
+                true,
+                callback,
+                android.bluetooth.BluetoothDevice.TRANSPORT_LE,
+            )
         }
     }
 
