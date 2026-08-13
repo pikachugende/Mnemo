@@ -1,6 +1,13 @@
 [
   {
     "date": "2026-08-13",
+    "macrostructure": "Narrative Workflow",
+    "theme": "Day Foundry",
+    "enrichment": "none",
+    "brief": "First-run setup, chat-first navigation, and explicit phone recording"
+  },
+  {
+    "date": "2026-08-13",
     "macrostructure": "Workbench",
     "theme": "Day Foundry",
     "enrichment": "none",

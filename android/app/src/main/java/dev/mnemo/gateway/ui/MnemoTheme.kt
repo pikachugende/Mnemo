@@ -1,5 +1,6 @@
 /* Hallmark · pre-emit critique: P5 H4 E4 S5 R5 V5 */
 /* Hallmark · genre: atmospheric · macrostructure: Workbench · theme: Day Foundry · enrichment: none */
+/* Hallmark · onboarding: Narrative Workflow · tone: calm · enrichment: none */
 package dev.mnemo.gateway.ui
 
 import androidx.compose.material3.MaterialTheme

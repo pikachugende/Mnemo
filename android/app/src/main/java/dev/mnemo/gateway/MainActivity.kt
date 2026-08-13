@@ -8,25 +8,43 @@ import android.companion.AssociationInfo
 import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.mnemo.gateway.ble.BleConnectionService
 import dev.mnemo.gateway.ui.MnemoApp
-import dev.mnemo.gateway.ui.recording.PhoneRecordingUiState
 import java.util.regex.Pattern
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
+    private var microphoneDeniedPermanently = false
+
+    private val microphonePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            microphoneDeniedPermanently = false
+            viewModel.startPhoneRecording()
+        } else {
+            microphoneDeniedPermanently =
+                !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+            viewModel.microphonePermissionDenied(microphoneDeniedPermanently)
+        }
+    }
 
     private val wearablePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -56,18 +74,42 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val recordingState by viewModel.phoneRecording.collectAsStateWithLifecycle()
             MnemoApp(
                 viewModel = viewModel,
                 pairWearable = ::requestWearablePermissionsAndPair,
-                phoneRecordingState = PhoneRecordingUiState.Unavailable(
-                    "Die Aufnahme wird mit dem Recorder-Modul verbunden.",
-                ),
-                onStartPhoneRecording = {
-                    viewModel.showMessage("Telefonaufnahme ist noch nicht verbunden")
-                },
-                onStopPhoneRecording = {},
-                onRetryPhoneRecording = {},
+                phoneRecordingState = recordingState,
+                onStartPhoneRecording = ::requestMicrophoneAndStart,
+                onStopPhoneRecording = viewModel::stopPhoneRecording,
+                onDiscardPhoneRecording = viewModel::discardPhoneRecording,
+                onRetryPhoneRecording = ::requestMicrophoneAndStart,
             )
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.setPhoneRecordingForeground(true)
+    }
+
+    override fun onStop() {
+        viewModel.setPhoneRecordingForeground(false)
+        super.onStop()
+    }
+
+    private fun requestMicrophoneAndStart() {
+        if (permissionGranted(Manifest.permission.RECORD_AUDIO)) {
+            microphoneDeniedPermanently = false
+            viewModel.startPhoneRecording()
+        } else if (microphoneDeniedPermanently) {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null),
+                ),
+            )
+        } else {
+            microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 

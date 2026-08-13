@@ -45,6 +45,7 @@ fun ChatScreen(
     onRetry: () -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
+    onDiscardRecording: () -> Unit,
     onRetryRecording: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -169,6 +170,7 @@ fun ChatScreen(
                 state = recordingState,
                 onStart = onStartRecording,
                 onStop = onStopRecording,
+                onDiscard = onDiscardRecording,
                 onRetry = onRetryRecording,
             )
         }

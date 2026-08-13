@@ -3,12 +3,16 @@ package dev.mnemo.gateway.ui.recording
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +35,7 @@ sealed interface PhoneRecordingUiState {
     data object Starting : PhoneRecordingUiState
     data class Recording(val elapsedSeconds: Long) : PhoneRecordingUiState
     data object Stopping : PhoneRecordingUiState
+    data class Saved(val durationSeconds: Long) : PhoneRecordingUiState
     data class Error(val message: String) : PhoneRecordingUiState
     data class Unavailable(val message: String) : PhoneRecordingUiState
 }
@@ -40,6 +45,7 @@ fun PhoneRecordingCard(
     state: PhoneRecordingUiState,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onDiscard: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -55,7 +61,7 @@ fun PhoneRecordingCard(
         ) {
             Text("Mit dem Telefon aufnehmen", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Teste Mnemo ohne ESP32. Die Aufnahme ist sichtbar und kann jederzeit gestoppt werden.",
+                "Teste Mnemo ohne ESP32. Nimm nur auf, wenn alle Beteiligten zugestimmt haben.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -65,7 +71,8 @@ fun PhoneRecordingCard(
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(Icons.Outlined.Mic, contentDescription = null)
-                    Text(" Mit Telefon aufnehmen")
+                    Spacer(Modifier.width(8.dp))
+                    Text("Mit Telefon aufnehmen")
                 }
                 PhoneRecordingUiState.Starting -> RecordingProgress("Mikrofon wird gestartet")
                 is PhoneRecordingUiState.Recording -> {
@@ -75,15 +82,50 @@ fun PhoneRecordingCard(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
-                    Button(
-                        onClick = onStop,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Outlined.StopCircle, contentDescription = null)
-                        Text(" Aufnahme stoppen")
+                        Button(
+                            onClick = onStop,
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.StopCircle, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Speichern")
+                        }
+                        OutlinedButton(
+                            onClick = onDiscard,
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Verwerfen")
+                        }
                     }
                 }
                 PhoneRecordingUiState.Stopping -> RecordingProgress("Aufnahme wird gespeichert")
+                is PhoneRecordingUiState.Saved -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    ) {
+                        Icon(
+                            Icons.Outlined.CheckCircleOutline,
+                            contentDescription = null,
+                            tint = MnemoTokens.Success,
+                        )
+                        Text(
+                            "${formatElapsed(state.durationSeconds)} lokal gespeichert",
+                            color = MnemoTokens.Success,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onStart,
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    ) { Text("Weitere Aufnahme") }
+                }
                 is PhoneRecordingUiState.Error -> {
                     Text(
                         state.message,

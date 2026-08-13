@@ -5,6 +5,9 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.mnemo.gateway.audio.PhoneAudioRecorder
+import dev.mnemo.gateway.audio.PhoneRecordingError
+import dev.mnemo.gateway.audio.PhoneRecordingState
 import dev.mnemo.gateway.ble.BleConnectionService
 import dev.mnemo.gateway.ble.ConnectionStatusStore
 import dev.mnemo.gateway.data.BackendMemoryClient
@@ -23,9 +26,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import dev.mnemo.gateway.ui.chat.ChatUiState
+import dev.mnemo.gateway.ui.recording.PhoneRecordingUiState
 import dev.mnemo.gateway.ui.setup.BackendVerificationState
 import dev.mnemo.gateway.ui.setup.SetupDraft
 import dev.mnemo.gateway.ui.setup.SetupGate
@@ -37,6 +42,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val memory = BackendMemoryClient(app.preferences, app.secrets)
     private val durableStore = DurableFrameStore(app, app.database)
     private val backendVerifier = BackendConnectionVerifier()
+    private val phoneRecorder = PhoneAudioRecorder(app, app.database)
+    @Volatile private var phoneRecordingForeground = false
 
     val config = app.preferences.config.stateIn(
         viewModelScope,
@@ -66,9 +73,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val tasks: StateFlow<List<RemoteTask>> = _tasks.asStateFlow()
     private val _summary = MutableStateFlow<RemoteSummary?>(null)
     val summary: StateFlow<RemoteSummary?> = _summary.asStateFlow()
+    private val _phoneRecording = MutableStateFlow<PhoneRecordingUiState>(PhoneRecordingUiState.Idle)
+    val phoneRecording: StateFlow<PhoneRecordingUiState> = _phoneRecording.asStateFlow()
 
     init {
         loadSetupGate()
+        viewModelScope.launch {
+            phoneRecorder.state.collectLatest { state ->
+                _phoneRecording.value = state.toUiState()
+            }
+        }
     }
 
     private fun loadSetupGate(forceSetup: Boolean = false) {
@@ -194,6 +208,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 app.preferences.completeSetup(current.draft.gatewayConfig(), source!!)
             }.onSuccess {
                 ReminderScheduler.schedule(app)
+                SyncScheduler.enqueueForCurrentPolicy(app)
                 _setupGate.value = SetupGate.COMPLETE
                 _setupUiState.value = _setupUiState.value.copy(isSaving = false)
                 _message.value = "Einrichtung abgeschlossen"
@@ -214,6 +229,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (memoryToken.isNotBlank()) app.secrets.setMemoryToken(memoryToken.trim())
             }.onSuccess {
                 ReminderScheduler.schedule(app)
+                SyncScheduler.enqueueForCurrentPolicy(app)
                 _message.value = "Einstellungen gespeichert"
             }
                 .onFailure { _message.value = it.message }
@@ -263,6 +279,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncNow() = SyncScheduler.enqueueManual(app)
+
+    fun setPhoneRecordingForeground(isForeground: Boolean) {
+        phoneRecordingForeground = isForeground
+        if (!isForeground) phoneRecorder.stopAndSave()
+    }
+
+    fun startPhoneRecording() {
+        if (!phoneRecordingForeground) return
+        viewModelScope.launch {
+            runCatching { phoneRecorder.start() }
+                .onSuccess {
+                    if (!phoneRecordingForeground) phoneRecorder.stopAndSave()
+                }
+                .onFailure {
+                    _phoneRecording.value = PhoneRecordingUiState.Error(
+                        "Das Mikrofon konnte nicht gestartet werden. Versuche es erneut.",
+                    )
+                }
+        }
+    }
+
+    fun stopPhoneRecording() {
+        if (!phoneRecorder.stopAndSave()) {
+            _message.value = "Es läuft keine Telefonaufnahme"
+        }
+    }
+
+    fun discardPhoneRecording() {
+        if (!phoneRecorder.discard()) {
+            _message.value = "Es läuft keine Telefonaufnahme"
+        }
+    }
+
+    fun microphonePermissionDenied(permanent: Boolean) {
+        _phoneRecording.value = PhoneRecordingUiState.Error(
+            if (permanent) {
+                "Der Mikrofonzugriff ist in Android deaktiviert. Öffne die App-Einstellungen und erlaube ihn dort."
+            } else {
+                "Mnemo braucht Mikrofonzugriff, um eine Telefonaufnahme zu starten."
+            },
+        )
+    }
 
     fun loadEvents(query: String = "") {
         viewModelScope.launch(Dispatchers.IO) {
@@ -356,4 +414,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearMessage() { _message.value = null }
+
+    override fun onCleared() {
+        phoneRecorder.close()
+        super.onCleared()
+    }
+
+    private fun PhoneRecordingState.toUiState(): PhoneRecordingUiState = when (this) {
+        PhoneRecordingState.Idle -> PhoneRecordingUiState.Idle
+        PhoneRecordingState.Starting -> PhoneRecordingUiState.Starting
+        is PhoneRecordingState.Recording -> PhoneRecordingUiState.Recording(elapsedMs / 1000L)
+        PhoneRecordingState.Saving -> PhoneRecordingUiState.Stopping
+        is PhoneRecordingState.Saved -> PhoneRecordingUiState.Saved(durationMs / 1000L)
+        is PhoneRecordingState.Error -> PhoneRecordingUiState.Error(reason.userMessage())
+    }
+
+    private fun PhoneRecordingError.userMessage(): String = when (this) {
+        PhoneRecordingError.PERMISSION_REQUIRED ->
+            "Mnemo braucht Mikrofonzugriff, um eine Telefonaufnahme zu starten."
+        PhoneRecordingError.MICROPHONE_UNAVAILABLE ->
+            "Auf diesem Gerät wurde kein verfügbares Mikrofon gefunden."
+        PhoneRecordingError.UNSUPPORTED_FORMAT ->
+            "Das Mikrofon unterstützt kein geeignetes Aufnahmeformat."
+        PhoneRecordingError.CAPTURE_FAILED ->
+            "Die Aufnahme wurde unterbrochen. Prüfe, ob eine andere App das Mikrofon verwendet."
+        PhoneRecordingError.CAPTURE_TOO_SHORT ->
+            "Es wurden keine Audiodaten aufgenommen. Versuche es erneut."
+        PhoneRecordingError.STORAGE_FAILED ->
+            "Die Aufnahme konnte nicht im privaten App-Speicher gesichert werden."
+    }
 }

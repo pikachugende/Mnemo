@@ -75,6 +75,7 @@ fun MnemoApp(
     phoneRecordingState: PhoneRecordingUiState,
     onStartPhoneRecording: () -> Unit,
     onStopPhoneRecording: () -> Unit,
+    onDiscardPhoneRecording: () -> Unit,
     onRetryPhoneRecording: () -> Unit,
 ) {
     val gate by viewModel.setupGate.collectAsStateWithLifecycle()
@@ -112,6 +113,7 @@ fun MnemoApp(
                 recordingState = phoneRecordingState,
                 onStartRecording = onStartPhoneRecording,
                 onStopRecording = onStopPhoneRecording,
+                onDiscardRecording = onDiscardPhoneRecording,
                 onRetryRecording = onRetryPhoneRecording,
             )
         }
@@ -146,6 +148,7 @@ private fun MainScaffold(
     recordingState: PhoneRecordingUiState,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
+    onDiscardRecording: () -> Unit,
     onRetryRecording: () -> Unit,
 ) {
     var tab by remember { mutableIntStateOf(0) }
@@ -167,9 +170,15 @@ private fun MainScaffold(
                             "mnemo",
                             style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
                         )
+                        val activeRecording = recordingState as? PhoneRecordingUiState.Recording
                         Text(
-                            destinations[tab].supporting,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            activeRecording?.let { "Aufnahme ${formatRecordingTime(it.elapsedSeconds)}" }
+                                ?: destinations[tab].supporting,
+                            color = if (activeRecording != null) {
+                                MnemoTokens.Error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -207,6 +216,7 @@ private fun MainScaffold(
                     onRetry = viewModel::retryQuestion,
                     onStartRecording = onStartRecording,
                     onStopRecording = onStopRecording,
+                    onDiscardRecording = onDiscardRecording,
                     onRetryRecording = onRetryRecording,
                     modifier = Modifier.padding(padding),
                 )
@@ -222,6 +232,9 @@ private fun MainScaffold(
         }
     }
 }
+
+private fun formatRecordingTime(totalSeconds: Long): String =
+    "%02d:%02d".format(totalSeconds.coerceAtLeast(0) / 60, totalSeconds.coerceAtLeast(0) % 60)
 
 @Composable
 private fun SettingsScreen(

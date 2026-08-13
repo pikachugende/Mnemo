@@ -53,6 +53,7 @@ class SetupAndChatScreenTest {
                     onRetry = {},
                     onStartRecording = {},
                     onStopRecording = {},
+                    onDiscardRecording = {},
                     onRetryRecording = {},
                 )
             }

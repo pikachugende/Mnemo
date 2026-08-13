@@ -258,7 +258,7 @@ class PhoneAudioRecorder(
                     saving = true
                     _state.value = PhoneRecordingState.Saving
                     val wav = session.writer.finish()
-                    if (session.stopMode.get() == StopMode.DISCARD || closed) {
+                    if (session.stopMode.get() == StopMode.DISCARD) {
                         check(!wav.partFile.exists() || wav.partFile.delete()) {
                             "Cannot discard finalized temporary recording"
                         }
