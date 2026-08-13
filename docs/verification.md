@@ -40,7 +40,8 @@ Not verified in this workspace:
   its JAR/distribution checksums were verified against Gradle's published SHA-256 values.
 - Full ESP-IDF firmware link/flash: ESP-IDF is not installed here.
 - Container image build/start: the Docker CLI is present, but its daemon is not running.
-- BLE throughput, Android background survival, battery duration, RF, SD brownout, microphone WER,
+- BLE throughput, Android background survival, phone microphone capture on physical Android devices,
+  battery duration, RF, SD brownout, microphone WER,
   speaker acoustics, and the physical privacy cutoff: these require the target phone/server and
   assembled wearable.
 

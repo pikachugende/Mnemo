@@ -80,9 +80,9 @@ class AudioSyncWorker(
             .put("monotonic_start_us", chunk.monotonicStartUs)
             .put("clock_uncertainty_ms", chunk.clockUncertaintyMs)
             .put("duration_ms", duration)
-            .put("codec", "opus")
-            .put("sample_rate", 16000)
-            .put("channels", 1)
+            .put("codec", chunk.codec)
+            .put("sample_rate", chunk.sampleRate)
+            .put("channels", chunk.channels)
             .put("recording_kind", chunk.recordingKind)
             .toString()
         val encodedMetadata = Base64.encodeToString(
@@ -98,7 +98,7 @@ class AudioSyncWorker(
             connection.doOutput = true
             connection.setFixedLengthStreamingMode(file.length())
             connection.setRequestProperty("Authorization", "Bearer $token")
-            connection.setRequestProperty("Content-Type", "audio/ogg; codecs=opus")
+            connection.setRequestProperty("Content-Type", chunk.contentType)
             connection.setRequestProperty("Idempotency-Key", chunk.id)
             connection.setRequestProperty("Digest", "sha-256=$digest")
             connection.setRequestProperty("X-Mnemo-Metadata", encodedMetadata)

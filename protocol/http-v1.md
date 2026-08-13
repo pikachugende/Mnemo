@@ -19,10 +19,13 @@ Headers:
 - `Authorization: Bearer ...`
 - `Idempotency-Key: <chunk UUID>`
 - `Digest: sha-256=<base64 digest>`
-- `Content-Type: audio/ogg; codecs=opus`
+- `Content-Type: audio/ogg; codecs=opus` for wearable audio, or `audio/wav` for an explicit phone capture
 - `X-Mnemo-Metadata: <base64url canonical JSON>`
 
-The metadata contains device/session IDs, first/final BLE sequence, monotonic/UTC timing, duration, codec parameters, recording kind, and clock uncertainty.
+The metadata contains device/session IDs, first/final source sequence, monotonic/UTC timing,
+duration, codec parameters, recording kind, and clock uncertainty.
+Phone capture uses a standalone PCM16 WAV chunk with `codec=wav`, its actual 16 kHz or 48 kHz
+sample rate, one channel, a unique session ID, sequence zero, and `recording_kind=ambient`.
 
 Responses:
 

@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AckCursor::class,
         ClockAnchorRecord::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -43,6 +43,24 @@ abstract class AppDatabase : RoomDatabase() {
                         PRIMARY KEY(sessionId)
                     )
                     """.trimIndent(),
+                )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE audio_chunks ADD COLUMN codec TEXT NOT NULL DEFAULT 'opus'",
+                )
+                db.execSQL(
+                    "ALTER TABLE audio_chunks ADD COLUMN contentType TEXT NOT NULL " +
+                        "DEFAULT 'audio/ogg; codecs=opus'",
+                )
+                db.execSQL(
+                    "ALTER TABLE audio_chunks ADD COLUMN sampleRate INTEGER NOT NULL DEFAULT 16000",
+                )
+                db.execSQL(
+                    "ALTER TABLE audio_chunks ADD COLUMN channels INTEGER NOT NULL DEFAULT 1",
                 )
             }
         }
