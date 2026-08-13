@@ -39,6 +39,12 @@ data class SetupPreferences(
     }
 }
 
+fun shouldAutoConnectWearable(
+    setup: SetupPreferences,
+    config: GatewayConfig,
+): Boolean = setup.audioSource == AudioSource.WEARABLE &&
+    config.autoConnect && config.wearableAddress.isNotBlank()
+
 class GatewayPreferences(private val context: Context) {
     private object Keys {
         val backendUrl = stringPreferencesKey("backend_url")

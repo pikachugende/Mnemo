@@ -36,8 +36,24 @@ sealed interface PhoneRecordingUiState {
     data class Recording(val elapsedSeconds: Long) : PhoneRecordingUiState
     data object Stopping : PhoneRecordingUiState
     data class Saved(val durationSeconds: Long) : PhoneRecordingUiState
-    data class Error(val message: String) : PhoneRecordingUiState
+    data class Error(
+        val message: String,
+        val recovery: PhoneRecordingRecovery = PhoneRecordingRecovery.RETRY,
+    ) : PhoneRecordingUiState
     data class Unavailable(val message: String) : PhoneRecordingUiState
+}
+
+enum class PhoneRecordingRecovery {
+    RETRY,
+    REQUEST_PERMISSION,
+    OPEN_SETTINGS,
+}
+
+fun PhoneRecordingUiState.blocksSetupRestart(): Boolean = when (this) {
+    PhoneRecordingUiState.Starting,
+    is PhoneRecordingUiState.Recording,
+    PhoneRecordingUiState.Stopping -> true
+    else -> false
 }
 
 @Composable
@@ -80,7 +96,6 @@ fun PhoneRecordingCard(
                         "Aufnahme läuft: ${formatElapsed(state.elapsedSeconds)}",
                         color = MnemoTokens.Error,
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                     Row(
                         Modifier.fillMaxWidth(),
@@ -135,7 +150,17 @@ fun PhoneRecordingCard(
                     OutlinedButton(
                         onClick = onRetry,
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                    ) { Text("Erneut versuchen") }
+                    ) {
+                        Text(
+                            if (state.recovery == PhoneRecordingRecovery.OPEN_SETTINGS) {
+                                "App-Einstellungen öffnen"
+                            } else if (state.recovery == PhoneRecordingRecovery.REQUEST_PERMISSION) {
+                                "Mikrofon erlauben"
+                            } else {
+                                "Erneut versuchen"
+                            },
+                        )
+                    }
                 }
                 is PhoneRecordingUiState.Unavailable -> {
                     Text(

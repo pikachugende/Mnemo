@@ -31,18 +31,19 @@ import java.util.regex.Pattern
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
-    private var microphoneDeniedPermanently = false
+    private val permissionHistory by lazy {
+        getSharedPreferences(PERMISSION_HISTORY, MODE_PRIVATE)
+    }
 
     private val microphonePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            microphoneDeniedPermanently = false
             viewModel.startPhoneRecording()
         } else {
-            microphoneDeniedPermanently =
+            val permanentlyDenied =
                 !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
-            viewModel.microphonePermissionDenied(microphoneDeniedPermanently)
+            viewModel.microphonePermissionDenied(permanentlyDenied)
         }
     }
 
@@ -90,18 +91,29 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         viewModel.setPhoneRecordingForeground(true)
+        when {
+            permissionGranted(Manifest.permission.RECORD_AUDIO) ->
+                viewModel.microphonePermissionAvailable()
+            microphonePermissionWasRequested() &&
+                !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) ->
+                viewModel.microphonePermissionDenied(permanent = true)
+        }
     }
 
     override fun onStop() {
-        viewModel.setPhoneRecordingForeground(false)
+        if (!isChangingConfigurations) {
+            viewModel.setPhoneRecordingForeground(false)
+        }
         super.onStop()
     }
 
     private fun requestMicrophoneAndStart() {
         if (permissionGranted(Manifest.permission.RECORD_AUDIO)) {
-            microphoneDeniedPermanently = false
             viewModel.startPhoneRecording()
-        } else if (microphoneDeniedPermanently) {
+        } else if (microphonePermissionWasRequested() &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+        ) {
+            viewModel.microphonePermissionDenied(permanent = true)
             startActivity(
                 Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -109,9 +121,13 @@ class MainActivity : ComponentActivity() {
                 ),
             )
         } else {
+            permissionHistory.edit().putBoolean(MICROPHONE_REQUESTED, true).apply()
             microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
+
+    private fun microphonePermissionWasRequested(): Boolean =
+        permissionHistory.getBoolean(MICROPHONE_REQUESTED, false)
 
     private fun requestWearablePermissionsAndPair() {
         val permissions = wearablePermissions(includeNotifications = true)
@@ -193,5 +209,10 @@ class MainActivity : ComponentActivity() {
                 Handler(Looper.getMainLooper()),
             )
         }
+    }
+
+    private companion object {
+        const val PERMISSION_HISTORY = "permission_history"
+        const val MICROPHONE_REQUESTED = "microphone_requested"
     }
 }

@@ -1,7 +1,10 @@
 package dev.mnemo.gateway
 
+import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -31,6 +34,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import dev.mnemo.gateway.ui.chat.ChatUiState
 import dev.mnemo.gateway.ui.recording.PhoneRecordingUiState
+import dev.mnemo.gateway.ui.recording.PhoneRecordingRecovery
+import dev.mnemo.gateway.ui.recording.blocksSetupRestart
 import dev.mnemo.gateway.ui.setup.BackendVerificationState
 import dev.mnemo.gateway.ui.setup.SetupDraft
 import dev.mnemo.gateway.ui.setup.SetupGate
@@ -109,6 +114,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun restartSetup() {
+        if (_phoneRecording.value.blocksSetupRestart()) {
+            _message.value = "Stoppe die Aufnahme, bevor du die Einrichtung neu startest."
+            return
+        }
         _setupGate.value = SetupGate.LOADING
         loadSetupGate(forceSetup = true)
     }
@@ -211,7 +220,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 SyncScheduler.enqueueForCurrentPolicy(app)
                 _setupGate.value = SetupGate.COMPLETE
                 _setupUiState.value = _setupUiState.value.copy(isSaving = false)
-                _message.value = "Einrichtung abgeschlossen"
+                when (source) {
+                    AudioSource.WEARABLE -> {
+                        if (canConnectWearable()) {
+                            startConnection()
+                            _message.value = "Einrichtung abgeschlossen. Wearable wird verbunden."
+                        } else {
+                            _message.value =
+                                "Einrichtung abgeschlossen. Tippe in den Einstellungen auf „Koppeln“, um Bluetooth zu erlauben."
+                        }
+                    }
+                    AudioSource.PHONE -> {
+                        if (connection.value != dev.mnemo.gateway.ble.ConnectionStatus.STOPPED) {
+                            stopConnection()
+                        }
+                        _message.value = "Einrichtung abgeschlossen"
+                    }
+                    null -> Unit
+                }
             }.onFailure { failure ->
                 _setupUiState.value = _setupUiState.value.copy(
                     isSaving = false,
@@ -224,7 +250,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveConfig(value: GatewayConfig, deviceToken: String, memoryToken: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                app.preferences.save(value)
+                val source = app.preferences.currentSetup().audioSource
+                app.preferences.save(value.copy(autoConnect = source == AudioSource.WEARABLE))
                 if (deviceToken.isNotBlank()) app.secrets.setDeviceToken(deviceToken.trim())
                 if (memoryToken.isNotBlank()) app.secrets.setMemoryToken(memoryToken.trim())
             }.onSuccess {
@@ -271,6 +298,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             Intent(app, BleConnectionService::class.java).setAction(BleConnectionService.ACTION_START),
         )
     }
+
+    private fun canConnectWearable(): Boolean =
+        Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(
+            app,
+            Manifest.permission.BLUETOOTH_CONNECT,
+        ) == PackageManager.PERMISSION_GRANTED
 
     fun stopConnection() {
         app.startService(
@@ -319,7 +352,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 "Mnemo braucht Mikrofonzugriff, um eine Telefonaufnahme zu starten."
             },
+            recovery = if (permanent) {
+                PhoneRecordingRecovery.OPEN_SETTINGS
+            } else {
+                PhoneRecordingRecovery.REQUEST_PERMISSION
+            },
         )
+    }
+
+    fun microphonePermissionAvailable() {
+        val current = _phoneRecording.value
+        if (current is PhoneRecordingUiState.Error &&
+            current.recovery != PhoneRecordingRecovery.RETRY
+        ) {
+            _phoneRecording.value = PhoneRecordingUiState.Idle
+        }
     }
 
     fun loadEvents(query: String = "") {

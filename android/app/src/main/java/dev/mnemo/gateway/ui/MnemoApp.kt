@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +66,7 @@ import dev.mnemo.gateway.data.GatewayConfig
 import dev.mnemo.gateway.data.SyncMode
 import dev.mnemo.gateway.ui.chat.ChatScreen
 import dev.mnemo.gateway.ui.recording.PhoneRecordingUiState
+import dev.mnemo.gateway.ui.recording.blocksSetupRestart
 import dev.mnemo.gateway.ui.setup.SetupGate
 import dev.mnemo.gateway.ui.setup.SetupScreen
 
@@ -151,7 +153,7 @@ private fun MainScaffold(
     onDiscardRecording: () -> Unit,
     onRetryRecording: () -> Unit,
 ) {
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     val destinations = listOf(
         Destination("Chat", "Gedächtnis fragen", Icons.Outlined.ChatBubbleOutline),
         Destination("Timeline", "Erinnerungen", Icons.Outlined.History),
@@ -227,6 +229,7 @@ private fun MainScaffold(
                 viewModel = viewModel,
                 pairWearable = pairWearable,
                 runSetupAgain = viewModel::restartSetup,
+                recordingState = recordingState,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -241,18 +244,20 @@ private fun SettingsScreen(
     viewModel: MainViewModel,
     pairWearable: () -> Unit,
     runSetupAgain: () -> Unit,
+    recordingState: PhoneRecordingUiState,
     modifier: Modifier = Modifier,
 ) {
     val stored by viewModel.config.collectAsStateWithLifecycle()
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val pending by viewModel.pending.collectAsStateWithLifecycle()
     val synced by viewModel.synced.collectAsStateWithLifecycle()
-    var backend by remember(stored.backendUrl) { mutableStateOf(stored.backendUrl) }
-    var deviceId by remember(stored.deviceId) { mutableStateOf(stored.deviceId) }
-    var address by remember(stored.wearableAddress) { mutableStateOf(stored.wearableAddress) }
-    var deviceToken by remember { mutableStateOf("") }
-    var memoryToken by remember { mutableStateOf("") }
-    var syncMode by remember(stored.syncMode) { mutableStateOf(stored.syncMode) }
+    var backend by rememberSaveable(stored.backendUrl) { mutableStateOf(stored.backendUrl) }
+    var deviceId by rememberSaveable(stored.deviceId) { mutableStateOf(stored.deviceId) }
+    var address by rememberSaveable(stored.wearableAddress) { mutableStateOf(stored.wearableAddress) }
+    var deviceToken by rememberSaveable { mutableStateOf("") }
+    var memoryToken by rememberSaveable { mutableStateOf("") }
+    var syncMode by rememberSaveable(stored.syncMode) { mutableStateOf(stored.syncMode) }
+    val setupBlocked = recordingState.blocksSetupRestart()
     LazyColumn(
         modifier.fillMaxSize().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -267,9 +272,14 @@ private fun SettingsScreen(
             OutlinedButton(
                 onClick = runSetupAgain,
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                enabled = !setupBlocked,
             ) { Text("Einrichtung erneut starten") }
             Text(
-                "Gespeicherte Tokens und Audiodaten bleiben erhalten.",
+                if (setupBlocked) {
+                    "Warte, bis die Aufnahme beendet und gespeichert ist."
+                } else {
+                    "Gespeicherte Tokens und Audiodaten bleiben erhalten."
+                },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp),
@@ -380,7 +390,13 @@ private fun SettingsScreen(
             Button(
                 onClick = {
                     viewModel.saveConfig(
-                        GatewayConfig(backend, deviceId, address, syncMode, autoConnect = true),
+                        GatewayConfig(
+                            backend,
+                            deviceId,
+                            address,
+                            syncMode,
+                            autoConnect = stored.autoConnect,
+                        ),
                         deviceToken,
                         memoryToken,
                     )

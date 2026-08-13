@@ -1,6 +1,7 @@
 package dev.mnemo.gateway.ui.setup
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -255,20 +257,25 @@ private fun SourceStep(
         title = "Audioquelle wählen",
         supporting = "Du kannst später erneut durch diese Einrichtung gehen.",
     ) {
-        SourceChoice(
-            selected = state.draft.audioSource == AudioSource.PHONE,
-            icon = { Icon(Icons.Outlined.Mic, contentDescription = null) },
-            title = "Telefon-Mikrofon",
-            body = "Ideal zum Testen ohne zusätzliche Hardware.",
-            onClick = { onDraftChange(state.draft.copy(audioSource = AudioSource.PHONE)) },
-        )
-        SourceChoice(
-            selected = state.draft.audioSource == AudioSource.WEARABLE,
-            icon = { Icon(Icons.Outlined.Bluetooth, contentDescription = null) },
-            title = "ESP32-Wearable",
-            body = "Empfängt gepufferte Aufnahmen über Bluetooth Low Energy.",
-            onClick = { onDraftChange(state.draft.copy(audioSource = AudioSource.WEARABLE)) },
-        )
+        Column(
+            Modifier.selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SourceChoice(
+                selected = state.draft.audioSource == AudioSource.PHONE,
+                icon = { Icon(Icons.Outlined.Mic, contentDescription = null) },
+                title = "Telefon-Mikrofon",
+                body = "Ideal zum Testen ohne zusätzliche Hardware.",
+                onClick = { onDraftChange(state.draft.copy(audioSource = AudioSource.PHONE)) },
+            )
+            SourceChoice(
+                selected = state.draft.audioSource == AudioSource.WEARABLE,
+                icon = { Icon(Icons.Outlined.Bluetooth, contentDescription = null) },
+                title = "ESP32-Wearable",
+                body = "Empfängt gepufferte Aufnahmen über Bluetooth Low Energy.",
+                onClick = { onDraftChange(state.draft.copy(audioSource = AudioSource.WEARABLE)) },
+            )
+        }
         if (state.draft.audioSource == AudioSource.WEARABLE) {
             HorizontalDivider()
             Text(
@@ -301,7 +308,11 @@ private fun SourceChoice(
     onClick: () -> Unit,
 ) {
     Card(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 72.dp).clickable(onClick = onClick),
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 72.dp).selectable(
+            selected = selected,
+            onClick = onClick,
+            role = Role.RadioButton,
+        ),
         colors = CardDefaults.cardColors(
             containerColor = if (selected) {
                 MaterialTheme.colorScheme.primaryContainer
@@ -315,7 +326,7 @@ private fun SourceChoice(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RadioButton(selected = selected, onClick = onClick)
+            RadioButton(selected = selected, onClick = null)
             icon()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import dev.mnemo.gateway.MnemoApplication
+import dev.mnemo.gateway.data.shouldAutoConnectWearable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -17,7 +18,8 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val app = context.applicationContext as MnemoApplication
                 val config = app.preferences.current()
-                if (config.autoConnect && config.wearableAddress.isNotBlank()) {
+                val setup = app.preferences.currentSetup()
+                if (shouldAutoConnectWearable(setup, config)) {
                     ContextCompat.startForegroundService(
                         context,
                         Intent(context, BleConnectionService::class.java).setAction(BleConnectionService.ACTION_START),
