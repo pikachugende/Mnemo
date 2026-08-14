@@ -16,6 +16,9 @@ app carries the recordings to your server, and the backend turns them into a sea
 You can review transcripts, find past conversations, track tasks, read summaries, and ask questions
 whose answers link back to the stored events.
 
+The Android app can also record with the phone microphone, so you can evaluate the whole pipeline
+before building any hardware.
+
 ## How Mnemo works
 
 1. **The wearable records audio.** The XIAO ESP32-S3 Sense encodes microphone input as Opus and
@@ -23,7 +26,9 @@ whose answers link back to the stored events.
    been stored. A button can bookmark a moment or start a push-to-talk question.
 2. **Android acts as the gateway.** The app receives audio over an encrypted BLE connection,
    verifies and stores it before acknowledging the wearable, and queues uploads when the server is
-   unavailable. You choose always, Wi-Fi-only, or manual server synchronization.
+   unavailable. You choose always, Wi-Fi-only, or manual server synchronization. Without a
+   wearable, you can record up to 60 seconds at a time with the phone microphone from the Chat
+   screen; those recordings use the same durable queue and sync policy.
 3. **Your server builds the memory.** The FastAPI backend stores the audio, transcribes it with a
    local or compatible Whisper service, extracts events and tasks, and indexes the results for
    keyword and semantic search. The Android app provides the timeline, search, cited chat, task,
@@ -41,7 +46,7 @@ in [docs/verification.md](docs/verification.md).
 | Component | Included | Current validation |
 |---|---|---|
 | [`firmware/`](firmware/) | ESP-IDF capture, Opus, SD journal, BLE, button, and speaker path | Portable protocol and crash-recovery tests |
-| [`android/`](android/) | Kotlin/Compose gateway, Room queue, background BLE, sync, and memory UI | Windows CI unit tests and debug APK build; device testing remains |
+| [`android/`](android/) | Kotlin/Compose gateway, first-run setup, phone capture, Room queue, background BLE, sync, and memory UI | Windows CI unit tests and debug APK build; device testing remains |
 | [`backend/`](backend/) | FastAPI, PostgreSQL/pgvector, object storage, worker, and model adapters | Lint, tests, OpenAPI generation, and Compose validation |
 | [`protocol/`](protocol/) | BLE framing, control, acknowledgement, and HTTP ingest contracts | Exercised by firmware and backend tests |
 
@@ -75,13 +80,18 @@ Install Docker Engine with Compose v2, clone the repository, and run:
 ./scripts/setup-backend.sh
 ```
 
-The setup script creates private local secrets, starts PostgreSQL, the API, and the worker, waits
-for the health check, and writes the first administrator and Android credentials to the ignored
-`.mnemo/credentials.env` file. It does not replace an existing `.env` or credentials file.
+Backend provisioning is terminal-only. Mnemo deliberately does not expose an unauthenticated web
+setup page. The setup script creates private local secrets, starts PostgreSQL, the API, and the
+worker, waits for the health check, and writes the first administrator and Android credentials to
+the ignored `.mnemo/credentials.env` file. It does not replace an existing `.env` or credentials
+file. The app's first-run wizard asks for the device ID, upload token, and memory token from that
+file; the administrator token stays on the server.
 
-The API binds to `127.0.0.1` by default. Use a private VPN or TLS reverse proxy before connecting a
-phone. Do not forward port 8080 directly to the internet. See [deployment.md](docs/deployment.md)
-for model choices, credentials, backups, and updates.
+The API binds to `127.0.0.1` by default. The Android app always requires a trusted HTTPS URL,
+including when the phone reaches the server through a private VPN. Put the API behind a TLS reverse
+proxy; a VPN may additionally restrict who can reach it. Do not forward port 8080 directly to the
+internet. See [deployment.md](docs/deployment.md) for model choices, credentials, backups, and
+updates.
 
 For local evaluation on Windows, use Docker Desktop with WSL 2 integration and run the Linux
 commands inside WSL. The repository does not include native PowerShell backend provisioning.
@@ -114,6 +124,7 @@ flowchart LR
 
     subgraph Phone["Android gateway"]
         BLE["Encrypted BLE transport"] --> Room["Durable Room queue"]
+        PhoneMic["Phone microphone (no wearable)"] --> Room
         Room --> Policy["Always / Wi-Fi / manual sync"]
     end
 

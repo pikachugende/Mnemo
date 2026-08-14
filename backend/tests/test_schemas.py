@@ -20,6 +20,14 @@ def test_chunk_metadata_rejects_sequence_and_time_conflicts():
         duration_ms=5000,
     )
     assert ChunkMetadata(**valid).codec == "opus"
+    phone = ChunkMetadata(
+        **valid,
+        codec="wav",
+        sample_rate=48000,
+        channels=1,
+        recording_kind="ambient",
+    )
+    assert (phone.codec, phone.sample_rate, phone.channels) == ("wav", 48000, 1)
     assert ChunkMetadata(**{**valid, "clock_uncertainty_ms": 315_576_000_000})
     with pytest.raises(ValidationError):
         ChunkMetadata(**{**valid, "final_sequence": 9})

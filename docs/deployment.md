@@ -8,6 +8,11 @@ For a first Linux server installation, run:
 ./scripts/setup-backend.sh
 ```
 
+Provision and recover the backend from the trusted server terminal. Mnemo deliberately does not
+offer a web setup page: the host operator already controls the environment, containers, database,
+and volumes, while a browser-based first-admin claim would create an unnecessary network attack
+surface.
+
 It checks prerequisites, generates independent secrets without replacing existing files, waits for
 health, and stores one-time credentials in ignored `.mnemo/credentials.env`. See the
 [setup guide](beginner-setup.md) for Windows, WSL 2, Linux, and macOS prerequisites. Operators who
@@ -83,9 +88,11 @@ on unattended upgrades.
 ## Network exposure
 
 The example binds port 8080 to `127.0.0.1` by default. Keep it on loopback for local setup. For real
-phone access, put it behind a TLS reverse proxy or a private VPN such as WireGuard/Tailscale and do
-not forward port 8080 directly from the internet. `MNEMO_API_BIND` can change the host bind only
-after that network design is in place. Restrict model endpoints to the private Docker/LAN network.
+phone access, put it behind a TLS reverse proxy whose certificate Android trusts. The app requires
+HTTPS even across WireGuard, Tailscale, or another private VPN. Use a VPN as an additional
+reachability control, not as a replacement for TLS, and do not forward port 8080 directly from the
+internet. `MNEMO_API_BIND` can change the host bind only after that network design is in place.
+Restrict model endpoints to the private Docker/LAN network.
 
 ## Backup
 

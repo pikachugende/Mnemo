@@ -32,6 +32,10 @@ data class LocalAudioChunk(
     val clockUncertaintyMs: Long = 5000,
     val durationMs: Long? = null,
     val recordingKind: String = "ambient",
+    val codec: String = "opus",
+    val contentType: String = "audio/ogg; codecs=opus",
+    val sampleRate: Int = 16000,
+    val channels: Int = 1,
     val contentPath: String? = null,
     val sha256Hex: String? = null,
     val byteSize: Long? = null,
@@ -47,6 +51,7 @@ enum class ChunkState {
     READY,
     UPLOADING,
     SYNCED,
+    DELETE_PENDING,
     FAILED,
 }
 

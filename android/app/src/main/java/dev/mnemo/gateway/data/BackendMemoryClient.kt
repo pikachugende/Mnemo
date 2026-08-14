@@ -139,7 +139,9 @@ class BackendMemoryClient(
     }
 
     private fun request(method: String, url: String, token: String, body: String? = null): String {
-        require(url.startsWith("https://")) { "Das Backend muss über HTTPS erreichbar sein" }
+        require(url.startsWith("https://", ignoreCase = true)) {
+            "Das Backend muss über HTTPS erreichbar sein"
+        }
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method

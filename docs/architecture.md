@@ -28,6 +28,12 @@ A Companion Device Manager association plus a connected-device foreground servic
 
 BLE collection and server synchronization are deliberately separate. Internet failure can never back-pressure the wearable until both the phone queue and wearable SD capacity are exhausted. Storage pressure is surfaced as a persistent alert.
 
+For evaluation without a wearable, the same durable queue can accept an explicit foreground phone
+capture. The core recorder writes at most 60 seconds of mono PCM16 to an app-private `.part` file,
+fsyncs and atomically commits a WAV file, then creates a Room row before scheduling synchronization.
+It never starts automatically or in the background, and it does not use a microphone foreground
+service. The visible activity must stop or discard capture when it leaves the foreground.
+
 ### Backend
 
 The API accepts chunk uploads with an idempotency key, hashes the received object, and publishes a durable job. The worker performs:

@@ -24,8 +24,8 @@ coordinated remediation before public disclosure.
   provide strong protection against an active pairing-time attacker.
 - Android stores audio in app-private storage and wraps tokens with Android Keystore; database/file
   encryption at rest remains a production requirement.
-- Backend deployments require TLS or a private VPN, scoped tokens, encrypted volumes/backups,
-  restricted model endpoints, and rotated bootstrap credentials.
+- Backend deployments require TLS, including across a private VPN, scoped tokens, encrypted
+  volumes/backups, restricted model endpoints, and rotated bootstrap credentials.
 - Model output and transcripts are untrusted. Citation checks reduce prompt-injection and
   hallucination risk, but do not eliminate it.
 - Deletion covers online derivatives, but already-created offline backups follow the operator's
