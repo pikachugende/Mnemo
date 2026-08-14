@@ -1,5 +1,8 @@
 package dev.mnemo.gateway.data
 
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -251,6 +254,35 @@ class BackendConnectionVerifierTest {
         assertEquals(
             "https://mnemo.example/base",
             normalizeBackendUrl("HTTPS://mnemo.example/base/"),
+        )
+    }
+
+    @Test
+    fun keepsTheReasonWhenTlsFails() {
+        val untrusted = BackendConnectionVerifier { _, _ ->
+            throw SSLHandshakeException(
+                "java.security.cert.CertPathValidatorException: " +
+                    "Trust anchor for certification path not found.",
+            )
+        }
+        val untrustedResult = untrusted.verify(config, DEVICE_TOKEN, MEMORY_TOKEN)
+        // The underlying reason is what distinguishes a missing trust anchor from a protocol
+        // mismatch, and it is the only clue the user can act on or report.
+        assertFailureContains(untrustedResult, "Trust anchor for certification path not found")
+        assertFailureContains(untrustedResult, "Browser bringen eigene")
+
+        val wrongHost = BackendConnectionVerifier { _, _ ->
+            throw SSLPeerUnverifiedException("Hostname mnemo.example not verified")
+        }
+        assertFailureContains(
+            wrongHost.verify(config, DEVICE_TOKEN, MEMORY_TOKEN),
+            "gehört nicht zu diesem Servernamen",
+        )
+
+        val protocolFailure = BackendConnectionVerifier { _, _ -> throw SSLException("boom") }
+        assertFailureContains(
+            protocolFailure.verify(config, DEVICE_TOKEN, MEMORY_TOKEN),
+            "Prüfe Protokollversionen",
         )
     }
 

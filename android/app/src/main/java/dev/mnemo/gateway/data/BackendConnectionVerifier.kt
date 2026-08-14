@@ -8,6 +8,8 @@ import java.net.URLEncoder
 import java.net.URL
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -101,8 +103,8 @@ class BackendConnectionVerifier(
             BackendVerificationResult.Success
         } catch (_: UnknownHostException) {
             BackendVerificationResult.Failure("Der Servername wurde nicht gefunden. Prüfe die Backend-URL.")
-        } catch (_: SSLException) {
-            BackendVerificationResult.Failure("Die HTTPS-Verbindung ist nicht vertrauenswürdig.")
+        } catch (error: SSLException) {
+            BackendVerificationResult.Failure(tlsFailureMessage(error))
         } catch (_: SocketTimeoutException) {
             BackendVerificationResult.Failure("Der Server antwortet nicht. Versuche es erneut.")
         } catch (_: ResponseTooLargeException) {
@@ -171,6 +173,30 @@ class BackendConnectionVerifier(
     } catch (_: JSONException) {
         "Der Memory-Zugang liefert keine gültige Ereignisliste."
     }
+}
+
+/**
+ * TLS failures are the most common self-hosting problem and the hardest to diagnose from the phone,
+ * because a browser on the same device can succeed where the app fails: browsers ship their own root
+ * store, while [HttpURLConnection] validates against the Android system store. Name the likely cause
+ * and keep the underlying reason instead of collapsing every failure into one sentence.
+ */
+internal fun tlsFailureMessage(error: SSLException): String {
+    val hint = when (error) {
+        is SSLPeerUnverifiedException ->
+            "Das Zertifikat gehört nicht zu diesem Servernamen."
+        is SSLHandshakeException ->
+            "Android vertraut der Zertifikatskette dieses Servers nicht. Browser bringen eigene " +
+                "Stammzertifikate mit und melden deshalb oft kein Problem. Prüfe, ob die Kette zu " +
+                "einer Wurzel führt, die diese Android-Version kennt."
+        else ->
+            "Die TLS-Verbindung ist fehlgeschlagen. Prüfe Protokollversionen und Proxy-Einstellungen."
+    }
+    val reason = generateSequence(error as Throwable) { it.cause }
+        .mapNotNull { it.message?.trim()?.takeIf(String::isNotEmpty) }
+        .firstOrNull()
+        ?.take(MAX_TLS_REASON_CHARS)
+    return if (reason == null) hint else "$hint ($reason)"
 }
 
 private class UrlConnectionHttpProbe : HttpProbe {
@@ -270,6 +296,7 @@ private fun readBoundedBody(stream: java.io.InputStream): String {
 private class ResponseTooLargeException : RuntimeException()
 
 private const val MAX_RESPONSE_BYTES = 64 * 1024
+private const val MAX_TLS_REASON_CHARS = 180
 private const val INVALID_URL = "Die Backend-URL ist ungültig."
 
 fun validateBackendCredentials(
