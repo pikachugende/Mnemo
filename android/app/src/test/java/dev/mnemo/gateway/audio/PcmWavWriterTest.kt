@@ -63,7 +63,12 @@ class PcmWavWriterTest {
         val part = temporary.newFile("blocked.wav.part")
         val writer = PcmWavWriter(part, sampleRate = 16_000)
         writer.write(shortArrayOf(1, 2), 2)
-        assertTrue(part.delete())
+
+        // The first abort releases the capture handle and removes the part file. Windows refuses to
+        // delete a file that is still open, so the undeletable path has to be staged afterwards
+        // rather than by swapping the file while the writer still holds it.
+        writer.abort()
+        assertFalse(part.exists())
         assertTrue(part.mkdir())
         assertTrue(part.resolve("kept").createNewFile())
 
