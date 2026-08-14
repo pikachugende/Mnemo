@@ -103,10 +103,19 @@ class BackendConnectionVerifier(
             BackendVerificationResult.Success
         } catch (_: UnknownHostException) {
             BackendVerificationResult.Failure("Der Servername wurde nicht gefunden. Prüfe die Backend-URL.")
+        } catch (error: ConnectTimeoutException) {
+            BackendVerificationResult.Failure(
+                "Keine Antwort von ${error.host} auf Port ${error.port}. Der Name wurde aufgelöst, " +
+                    "aber es kam keine Verbindung zustande. Teste dasselbe in einem Browser auf " +
+                    "diesem Telefon. Im eigenen WLAN scheitert oft der Zugriff auf die öffentliche " +
+                    "Adresse des Servers; probiere es dann über Mobilfunk.",
+            )
         } catch (error: SSLException) {
             BackendVerificationResult.Failure(tlsFailureMessage(error))
         } catch (_: SocketTimeoutException) {
-            BackendVerificationResult.Failure("Der Server antwortet nicht. Versuche es erneut.")
+            BackendVerificationResult.Failure(
+                "Die Verbindung kam zustande, aber der Server hat nicht rechtzeitig geantwortet.",
+            )
         } catch (_: ResponseTooLargeException) {
             BackendVerificationResult.Failure("Die Serverantwort ist unerwartet groß.")
         } catch (error: Exception) {
@@ -199,9 +208,21 @@ internal fun tlsFailureMessage(error: SSLException): String {
     return if (reason == null) hint else "$hint ($reason)"
 }
 
+/**
+ * A timeout while opening the socket and a timeout while waiting for a reply are different faults
+ * with different fixes, and [SocketTimeoutException] alone cannot tell them apart. Separating them
+ * keeps "the phone cannot reach this host on this network" from reading as "the server is slow".
+ */
+internal class ConnectTimeoutException(
+    val host: String,
+    val port: Int,
+    cause: Throwable,
+) : java.io.IOException(cause)
+
 private class UrlConnectionHttpProbe : HttpProbe {
     override fun get(url: String, token: String?): ProbeResponse {
-        val connection = URL(url).openConnection() as HttpURLConnection
+        val target = URL(url)
+        val connection = target.openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.requestMethod = "GET"
@@ -210,6 +231,15 @@ private class UrlConnectionHttpProbe : HttpProbe {
             connection.setRequestProperty("Accept", "application/json")
             if (!token.isNullOrBlank()) {
                 connection.setRequestProperty("Authorization", "Bearer $token")
+            }
+            try {
+                connection.connect()
+            } catch (error: SocketTimeoutException) {
+                throw ConnectTimeoutException(
+                    target.host,
+                    if (target.port == -1) target.defaultPort else target.port,
+                    error,
+                )
             }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
