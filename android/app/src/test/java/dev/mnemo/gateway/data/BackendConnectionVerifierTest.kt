@@ -286,6 +286,29 @@ class BackendConnectionVerifierTest {
         )
     }
 
+    @Test
+    fun separatesAnUnreachableHostFromASlowServer() {
+        val unreachable = BackendConnectionVerifier { _, _ ->
+            throw ConnectTimeoutException(
+                "mnemo.example",
+                443,
+                java.net.SocketTimeoutException("connect timed out"),
+            )
+        }
+        val unreachableResult = unreachable.verify(config, DEVICE_TOKEN, MEMORY_TOKEN)
+        assertFailureContains(unreachableResult, "mnemo.example")
+        assertFailureContains(unreachableResult, "Port 443")
+        assertFailureContains(unreachableResult, "Mobilfunk")
+
+        val slow = BackendConnectionVerifier { _, _ ->
+            throw java.net.SocketTimeoutException("read timed out")
+        }
+        assertFailureContains(
+            slow.verify(config, DEVICE_TOKEN, MEMORY_TOKEN),
+            "nicht rechtzeitig geantwortet",
+        )
+    }
+
     private fun validResponse(url: String, token: String?): ProbeResponse = when {
         url.endsWith("/health") -> healthy()
         url.contains("/ingest/devices/") && token == DEVICE_TOKEN -> validDeviceState()
