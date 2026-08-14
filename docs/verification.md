@@ -6,11 +6,12 @@ Verified in the delivery workspace:
 |---|---|
 | Python bytecode/OpenAPI generation | pass; 18 API paths generated |
 | Ruff (`E,F,I,UP,B,ASYNC`) | pass |
-| Backend tests | 14 passed |
+| Backend tests | 15 passed |
 | C11 protocol encoder/CRC host test | pass with `-Wall -Wextra -Werror` |
 | Ogg writer and unclean-shutdown repair host test | pass with valid page CRC/EOS |
 | Docker Compose static validation | pass for default, `speech`, `llm`, and combined profiles |
-| Android app compilation/unit tests | pass in GitHub Actions with JDK 17 and Android SDK 37.0 |
+| Android app compilation/unit tests | 33 passed; run in GitHub Actions with JDK 17 and Android SDK 37.0, and locally on macOS |
+| Android instrumentation test compilation | pass; `assembleDebugAndroidTest` compiles the setup/chat, Room migration, and phone-recording recovery suites |
 | Beginner setup helpers | pass; POSIX syntax, random-secret substitution, invalid-input rejection, and no-overwrite behavior |
 | macOS Android shell helper | pass with Android Studio JBR, SDK Platform 37.0, unit tests, and debug APK assembly |
 | Windows Android PowerShell helper | pass in GitHub Actions on `windows-latest`; preflight, unit tests, and debug APK assembly |
@@ -40,10 +41,11 @@ Not verified in this workspace:
   its JAR/distribution checksums were verified against Gradle's published SHA-256 values.
 - Full ESP-IDF firmware link/flash: ESP-IDF is not installed here.
 - Container image build/start: the Docker CLI is present, but its daemon is not running.
-- BLE throughput, Android background survival, phone microphone capture on physical Android devices,
-  battery duration, RF, SD brownout, microphone WER,
-  speaker acoustics, and the physical privacy cutoff: these require the target phone/server and
-  assembled wearable.
+- Android instrumentation tests compile but have never been executed. Running them needs a
+  connected device or emulator, which CI does not provide.
+- BLE throughput, Android background survival, phone microphone capture on physical Android
+  devices, battery duration, RF, SD brownout, microphone WER, speaker acoustics, and the physical
+  privacy cutoff: these require the target phone/server and assembled wearable.
 
 These are validation boundaries, not hidden passes. Follow `docs/feasibility.md` before treating
 the wearable as daily-ready or the system as security-hardened.
