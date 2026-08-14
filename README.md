@@ -9,22 +9,58 @@
 ![Architecture](https://img.shields.io/badge/architecture-local--first-2F6B5F)
 ![Cloud](https://img.shields.io/badge/cloud-required-no-30415D)
 
-Mnemo records speech with an Android phone or an ESP32-S3 wearable and turns it into searchable
-memories on a self-hosted server. Phone capture provides a hardware-free evaluation path; the
-wearable adds buffered, low-power collection over Bluetooth.
-
 </div>
 
+Mnemo is a self-hosted personal memory prototype. An ESP32-S3 wearable records speech, an Android
+app carries the recordings to your server, and the backend turns them into a searchable timeline.
+You can review transcripts, find past conversations, track tasks, read summaries, and ask questions
+whose answers link back to the stored events.
+
+The Android app can also record with the phone microphone, so you can evaluate the whole pipeline
+before building any hardware.
+
+## How Mnemo works
+
+1. **The wearable records audio.** The XIAO ESP32-S3 Sense encodes microphone input as Opus and
+   writes each chunk to a microSD journal. It keeps the chunk until the phone confirms that it has
+   been stored. A button can bookmark a moment or start a push-to-talk question.
+2. **Android acts as the gateway.** The app receives audio over an encrypted BLE connection,
+   verifies and stores it before acknowledging the wearable, and queues uploads when the server is
+   unavailable. You choose always, Wi-Fi-only, or manual server synchronization. Without a
+   wearable, you can record up to 60 seconds at a time with the phone microphone from the Chat
+   screen; those recordings use the same durable queue and sync policy.
+3. **Your server builds the memory.** The FastAPI backend stores the audio, transcribes it with a
+   local or compatible Whisper service, extracts events and tasks, and indexes the results for
+   keyword and semantic search. The Android app provides the timeline, search, cited chat, task,
+   and summary screens.
+
+Optional local language and speech models can produce richer summaries and spoken answers. The
+core storage and retrieval path does not require a commercial model provider or subscription.
+
+## Project status
+
+Mnemo is an engineering MVP. The main software paths build and have automated tests, but the
+wearable has not completed the hardware, battery, RF, acoustic, or long-running phone tests listed
+in [docs/verification.md](docs/verification.md).
+
+| Component | Included | Current validation |
+|---|---|---|
+| [`firmware/`](firmware/) | ESP-IDF capture, Opus, SD journal, BLE, button, and speaker path | Portable protocol and crash-recovery tests |
+| [`android/`](android/) | Kotlin/Compose gateway, first-run setup, phone capture, Room queue, background BLE, sync, and memory UI | Windows CI unit tests and debug APK build; device testing remains |
+| [`backend/`](backend/) | FastAPI, PostgreSQL/pgvector, object storage, worker, and model adapters | Lint, tests, OpenAPI generation, and Compose validation |
+| [`protocol/`](protocol/) | BLE framing, control, acknowledgement, and HTTP ingest contracts | Exercised by firmware and backend tests |
+
 > [!CAUTION]
-> Mnemo is an engineering MVP, not a finished consumer device or a covert recorder.
-> Continuous recording has serious privacy, consent, security, and battery implications.
-> Read the [feasibility notes](docs/feasibility.md) and [threat model](docs/threat-model.md)
-> before using it with real people or sensitive data.
+> This is not a finished consumer device or a covert recorder. Continuous recording has serious
+> privacy, consent, security, and battery implications. Read the
+> [feasibility notes](docs/feasibility.md) and [threat model](docs/threat-model.md) before using it
+> with real people or sensitive data.
 
-## Start here
+## Getting started
 
-The usual setup is a Windows PC for the Android app and a Linux machine or NAS for the backend.
-Linux and macOS can also build the app.
+The usual development setup is a Windows PC for the Android app and a Linux machine or NAS for the
+backend. Linux and macOS can also build the app. You do not need the wearable or backend to compile
+the Android APK.
 
 | Task | Requirements | Command |
 |---|---|---|
@@ -33,64 +69,7 @@ Linux and macOS can also build the app.
 | Build the Android APK on Linux or macOS | Android Studio, SDK Platform 37.0, and JDK 17+ on Linux | `./scripts/build-android.sh` |
 | Let GitHub build a debug APK | A successful [CI run](https://github.com/pikachugende/Mnemo/actions/workflows/ci.yml) | Download `mnemo-debug-apk` from the run |
 
-The [setup guide](docs/beginner-setup.md) covers Windows, a Linux server, WSL 2, and macOS. You do
-not need the wearable or backend to compile the Android app.
-
-## What works
-
-- Audio is journaled to microSD before BLE transfer.
-- The Android app can explicitly record up to 60 seconds with the phone microphone for testing
-  without an ESP32.
-- Android stores received frames before acknowledging them and queues uploads while offline.
-- The backend supports local transcription, event extraction, keyword and semantic search,
-  cited chat answers, tasks, and summaries.
-- Whisper-compatible, embedding, chat, and speech providers can be replaced.
-- Raw audio, transcripts, and model data stay on infrastructure you choose by default.
-
-## How it fits together
-
-```mermaid
-flowchart LR
-    subgraph Wearable["XIAO ESP32-S3 wearable"]
-        Mic["PDM microphone"] --> Opus["16 kHz Opus"]
-        Opus --> Journal["Crash-safe SD journal"]
-        Button["Hold-to-ask button"] --> Opus
-        Reply["I²S speaker"]
-    end
-
-    subgraph Phone["Android gateway"]
-        BLE["Encrypted BLE transport"] --> Room["Durable Room queue"]
-        Room --> Policy["Always / Wi-Fi / manual sync"]
-    end
-
-    subgraph Home["Self-hosted backend"]
-        API["FastAPI ingest"] --> Store["PostgreSQL + object store"]
-        Store --> Models["Whisper + embeddings + optional LLM"]
-        Models --> Memory["Events, facts, tasks, summaries"]
-        Memory --> Retrieval["Timeline, search, cited chat"]
-    end
-
-    Journal --> BLE
-    Policy -->|HTTPS| API
-    Retrieval -->|Optional local TTS| Room
-    Room --> Reply
-```
-
-Each layer acknowledges data only after the next layer has stored the same frame or chunk. The
-[architecture](docs/architecture.md), [BLE protocol](protocol/ble-v1.md), and
-[HTTP protocol](protocol/http-v1.md) document the details.
-
-## Project status
-
-| Component | Included | Current validation |
-|---|---|---|
-| [`firmware/`](firmware/) | ESP-IDF capture, Opus, SD journal, BLE, button, and speaker path | Portable protocol and crash-recovery tests |
-| [`android/`](android/) | Kotlin/Compose gateway, Room queue, background BLE, sync, and memory UI | CI unit tests and debug APK build; device testing remains |
-| [`backend/`](backend/) | FastAPI, PostgreSQL/pgvector, object storage, worker, and model adapters | Lint, tests, OpenAPI generation, and Compose validation |
-| [`protocol/`](protocol/) | BLE framing, control, acknowledgement, and HTTP ingest contracts | Exercised by firmware and backend tests |
-
-The firmware has not completed the hardware, battery, RF, acoustic, or long-running phone tests
-listed in [docs/verification.md](docs/verification.md). Treat it as development hardware.
+The [setup guide](docs/beginner-setup.md) covers Windows, a Linux server, WSL 2, and macOS.
 
 ## Backend on Linux
 
@@ -101,10 +80,12 @@ Install Docker Engine with Compose v2, clone the repository, and run:
 ./scripts/setup-backend.sh
 ```
 
-Backend provisioning is terminal-only. The setup script creates private local secrets, starts
-PostgreSQL, the API, and the worker, waits
-for the health check, and writes the first administrator and Android credentials to the ignored
-`.mnemo/credentials.env` file. It does not replace an existing `.env` or credentials file.
+Backend provisioning is terminal-only. Mnemo deliberately does not expose an unauthenticated web
+setup page. The setup script creates private local secrets, starts PostgreSQL, the API, and the
+worker, waits for the health check, and writes the first administrator and Android credentials to
+the ignored `.mnemo/credentials.env` file. It does not replace an existing `.env` or credentials
+file. The app's first-run wizard asks for the device ID, upload token, and memory token from that
+file; the administrator token stays on the server.
 
 The API binds to `127.0.0.1` by default. The Android app always requires a trusted HTTPS URL,
 including when the phone reaches the server through a private VPN. Put the API behind a TLS reverse
@@ -129,6 +110,40 @@ The debug APK is written to
 `android\app\build\outputs\apk\debug\app-debug.apk`. Connect an authorized phone and use
 `.\scripts\build-android.ps1 -Install` to install it. Linux and macOS users can run the matching
 `.sh` helpers. See [android/README.md](android/README.md) for the manual Gradle commands.
+
+## Technical overview
+
+```mermaid
+flowchart LR
+    subgraph Wearable["XIAO ESP32-S3 wearable"]
+        Mic["PDM microphone"] --> Opus["16 kHz Opus"]
+        Opus --> Journal["Crash-safe SD journal"]
+        Button["Hold-to-ask button"] --> Opus
+        Reply["I²S speaker"]
+    end
+
+    subgraph Phone["Android gateway"]
+        BLE["Encrypted BLE transport"] --> Room["Durable Room queue"]
+        PhoneMic["Phone microphone (no wearable)"] --> Room
+        Room --> Policy["Always / Wi-Fi / manual sync"]
+    end
+
+    subgraph Home["Self-hosted backend"]
+        API["FastAPI ingest"] --> Store["PostgreSQL + object store"]
+        Store --> Models["Whisper + embeddings + optional LLM"]
+        Models --> Memory["Events, facts, tasks, summaries"]
+        Memory --> Retrieval["Timeline, search, cited chat"]
+    end
+
+    Journal --> BLE
+    Policy -->|HTTPS| API
+    Retrieval -->|Optional local TTS| Room
+    Room --> Reply
+```
+
+Each layer acknowledges data only after the next layer has stored the same frame or chunk. The
+[architecture](docs/architecture.md), [BLE protocol](protocol/ble-v1.md), and
+[HTTP protocol](protocol/http-v1.md) document the details.
 
 ## Verification
 
