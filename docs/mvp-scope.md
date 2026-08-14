@@ -25,6 +25,11 @@
 - Camera, location, calendar, mail, health, or desktop capture.
 - Multi-user SaaS billing or a required cloud account.
 
+Some of these are deliberately excluded from the first hardware build rather than rejected
+outright. `docs/roadmap.md` tracks the ones that are planned for later, including speaker
+attribution and calendar, mail, and desktop sources. An item appearing there does not move it into
+the scope above.
+
 ## Target definition of done
 
 These are release gates, not claims that every hardware-dependent gate was run in this delivery.

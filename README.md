@@ -168,6 +168,7 @@ The exact checks run and the untested hardware boundaries are recorded in
 | [Architecture](docs/architecture.md) | Components, trust boundaries, data flow, and failure handling |
 | [Deployment](docs/deployment.md) | Secrets, model choices, network exposure, backups, and updates |
 | [MVP scope](docs/mvp-scope.md) | Current scope, non-goals, and release gates |
+| [Roadmap](docs/roadmap.md) | Planned work beyond the MVP and the constraints it must hold |
 | [Threat model](docs/threat-model.md) | Sensitive-data risks and required production controls |
 | [Feasibility](docs/feasibility.md) | Storage, battery, BLE, audio, and hardware assumptions |
 | [Verification](docs/verification.md) | Checks that have run and checks that still need target hardware |
